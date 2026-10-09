@@ -48,6 +48,7 @@ JOBS = {}
 JOB_LOCK = threading.Lock()
 ALLOW_REMOTE = False
 TERJEMAH_ZPL = False
+SERVE_DIR = None
 
 try:
     from zpl import tspl_ke_zpl  # dijalankan sebagai bridge/bridge.py
@@ -295,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
         jalur = self.path.split("?")[0]
         if not self._remote_ok():
             return self._json(403, {"ok": False, "error": "hanya menerima koneksi lokal (jalankan --allow-remote bila perlu)"})
-        if jalur in ("/", "/status", "/printers"):
+        if jalur == "/status" or jalur == "/printers":
             return self._json(200, kumpulkan_printer())
         if jalur.startswith("/job/"):
             jid = jalur.rsplit("/", 1)[-1]
@@ -304,7 +305,43 @@ class Handler(BaseHTTPRequestHandler):
             if not job:
                 return self._json(404, {"ok": False, "error": "job tidak ditemukan", "job_id": jid})
             return self._json(200, {"ok": True, "job": job})
+        # Sisa jalur = file statis aplikasi web (kalau --serve dipakai).
+        if self._static(jalur):
+            return
         return self._json(404, {"ok": False, "error": "endpoint tidak dikenal: %s" % jalur})
+
+    def _static(self, jalur):
+        """Sajikan file app/ (index.html, js/, lib/, css). True bila ditangani."""
+        if not SERVE_DIR:
+            if jalur == "/":
+                return self._json(200, kumpulkan_printer())  # tanpa --serve, / = status
+            return False
+        peta = {"/": "index.html"}
+        rel = peta.get(jalur, jalur.lstrip("/"))
+        rel = rel.replace("/", os.sep)
+        dasar = os.path.abspath(SERVE_DIR)
+        target = os.path.abspath(os.path.join(dasar, rel))
+        if not target.startswith(dasar) or not os.path.isfile(target):
+            return False
+        tipe = {
+            ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
+            ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+            ".woff": "font/woff", ".woff2": "font/woff2", ".map": "application/json",
+        }.get(os.path.splitext(target)[1].lower(), "application/octet-stream")
+        with open(target, "rb") as f:
+            badan = f.read()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", tipe)
+            self.send_header("Content-Length", str(len(badan)))
+            self.send_header("Cache-Control", "no-store")
+            self._cors()
+            self.end_headers()
+            self.wfile.write(badan)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        return True
 
     def do_POST(self):
         if not self._remote_ok():
@@ -416,13 +453,31 @@ def selftest():
 
 
 # ---------------------------------------------------------------- main
+def _dir_app_default():
+    """Tebak folder app: (a) exe/onefile PyInstaller -> folder _MEIPASS/app,
+    (b) bridge/bridge.py -> folder induk (../)."""
+    kand = []
+    if getattr(sys, "frozen", False):
+        dasar = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+        kand.append(os.path.join(dasar, "app"))
+        kand.append(dasar)
+    here = os.path.dirname(os.path.abspath(__file__))
+    kand.append(os.path.abspath(os.path.join(here, "..")))  # bridge/../ = app/
+    for k in kand:
+        if os.path.isfile(os.path.join(k, "index.html")):
+            return k
+    return None
+
+
 def main():
-    global ALLOW_REMOTE, TERJEMAH_ZPL
+    global ALLOW_REMOTE, TERJEMAH_ZPL, SERVE_DIR
     ap = argparse.ArgumentParser(description="Jembatan cetak CetakLabel")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--allow-remote", action="store_true", help="terima koneksi device lain (butuh --host 0.0.0.0)")
     ap.add_argument("--zpl", action="store_true", help="terjemahkan TSPL->ZPL sebelum kirim (printer mode ZPL)")
+    ap.add_argument("--serve", metavar="DIR", nargs="?", const="__auto__", help="sajikan folder app (index.html) di alamat jembatan")
+    ap.add_argument("--buka", action="store_true", help="buka aplikasi di browser setelah server siap")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
 
@@ -434,14 +489,36 @@ def main():
     if TERJEMAH_ZPL and tspl_ke_zpl is None:
         print("PERINGATAN: zpl.py tak termuat — mode --zpl nonaktif (kirim mentah)")
         TERJEMAH_ZPL = False
+
+    SERVE_DIR = _dir_app_default() if args.serve is None else (
+        _dir_app_default() if args.serve == "__auto__" else args.serve)
+    if args.serve is not None and not SERVE_DIR:
+        log("PERINGATAN: folder app tak ditemukan untuk --serve")
+    if SERVE_DIR:
+        log("Menyajikan aplikasi dari: %s" % SERVE_DIR)
+    else:
+        log("PERINGATAN: folder app (index.html) tak ditemukan — mode aplikasi nonaktif (--serve DIR untuk menunjuk manual)")
+
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    log("CetakLabel Bridge v%s siap di http://%s:%d  (os=%s%s)" % (VERSI, args.host, args.port, platform.system(), ", translate TSPL->ZPL" if TERJEMAH_ZPL else ""))
-    log("Jalur: POST /print {mode: spool|tcp|file, data_b64}   ·   GET /status")
+    alamat = "http://%s:%d" % ("127.0.0.1" if args.host in ("0.0.0.0", "") else args.host, args.port)
+    log("CetakLabel Bridge v%s siap di %s  (os=%s%s)" % (VERSI, alamat, platform.system(), ", translate TSPL->ZPL" if TERJEMAH_ZPL else ""))
+    log("Jalur: POST /print {mode: spool|tcp|file|gambar, data_b64}   ·   GET /status")
     if platform.system() == "Windows":
         ada = bool(importlib.util.find_spec("win32print"))
         log("pywin32 %s" % ("tersedia" if ada else "BELUM ada — spooler Windows butuh: pip install pywin32"))
     else:
         log("CUPS: %s" % ("siap (lp)" if __import__("shutil").which("lp") else "belum terpasang (cups-client)"))
+
+    if args.buka and SERVE_DIR:
+        def buka():
+            time.sleep(0.8)
+            try:
+                import webbrowser
+                webbrowser.open(alamat + "/")
+            except Exception as e:
+                log("gagal buka browser: %s" % e)
+        threading.Thread(target=buka, daemon=True).start()
+
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

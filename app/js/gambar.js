@@ -81,15 +81,23 @@
 
   G.qrKeCanvas = function (el, teks) {
     try {
+      var dpi = (CL.app && CL.app.S && CL.app.S.tpl) ? CL.app.S.tpl.label.dpi : 203;
       var q = qrcode(0, el.ecc || 'M');
       q.addData(String(teks));
       q.make();
       var n = q.getModuleCount(), cell = Math.max(1, parseInt(el.cell, 10) || 2);
-      var c = kanvasBaru(n * cell, n * cell), ctx = c.getContext('2d');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-      ctx.fillStyle = '#000';
+      // Ukuran QR = sizemm (mm) yang TETAP, bukan n*cell (n berubah menurut
+      // panjang data -> QR tampak beda ukuran antar baris). sizemm tetap ->
+      // modul digambar ke slot dot sizemm, sumber n*cell diskalakan.
+      var ukuranDot = el.sizemm ? U().mm2dots(el.sizemm, dpi) : n * cell;
+      var modul = kanvasBaru(n * cell, n * cell), mctx = modul.getContext('2d');
+      mctx.fillStyle = '#fff'; mctx.fillRect(0, 0, modul.width, modul.height);
+      mctx.fillStyle = '#000';
       for (var r = 0; r < n; r++) for (var col = 0; col < n; col++)
-        if (q.isDark(r, col)) ctx.fillRect(col * cell, r * cell, cell, cell);
+        if (q.isDark(r, col)) mctx.fillRect(col * cell, r * cell, cell, cell);
+      var c = kanvasBaru(ukuranDot, ukuranDot), ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(modul, 0, 0, ukuranDot, ukuranDot);
       return c;
     } catch (e) {
       return kanvasError('QR: ' + (e && e.message ? e.message : 'data salah'));

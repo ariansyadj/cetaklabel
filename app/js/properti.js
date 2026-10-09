@@ -143,6 +143,17 @@
       body.appendChild(baris('Skala X', inputNum(e.xmul || 1, 1, function (v) { e.xmul = Math.max(1, parseInt(v, 10) || 1); })));
       body.appendChild(baris('Skala Y', inputNum(e.ymul || 1, 1, function (v) { e.ymul = Math.max(1, parseInt(v, 10) || 1); })));
       body.appendChild(baris('Lebar (mm)', inputNum(e.wmm, 0.5, function (v) { e.wmm = Math.max(1, v); })));
+      var bcFit = document.createElement('button');
+      bcFit.className = 'kecilbtn'; bcFit.textContent = '⤢ Lebar = kolom label';
+      bcFit.title = 'Set lebar elemen agar pas selebar kolom label (untuk rata tengah/kanan penuh)';
+      bcFit.addEventListener('click', function () {
+        mulai();
+        e.wmm = Number(S().tpl.label.wmm) || e.wmm;
+        selesai();
+        P.render();
+        CL.app.toast('Lebar diset ' + e.wmm + ' mm (selebar kolom)', 'ok');
+      });
+      body.appendChild(baris('', bcFit));
       body.appendChild(baris('Rata', select([['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']], e.align || 'left', function (v) {
         e.align = v;
         // Rata tengah/kanan hanya berefek kalau teks muat di kotak — lebarkan otomatis.

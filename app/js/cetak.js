@@ -141,7 +141,15 @@
   C.dasarBridge = function () {
     var v = null;
     try { v = localStorage.getItem('cetaklabel.bridge.v1'); } catch (e) { }
-    return (v || (CL.transport && CL.transport.bridge.DASAR) || 'http://127.0.0.1:8790').replace(/\/$/, '');
+    if (v) return v.replace(/\/$/, '');
+    // Kalau app disajikan langsung oleh jembatan (mode all-in-one), pakai origin
+    // yang sama — tidak perlu isi alamat manual.
+    try {
+      if (location.protocol === 'http:' && /\/\/(127\.0\.0\.1|localhost|\[::1\]|(\d+\.\d+\.\d+\.\d+)):\d+/.test(location.origin)) {
+        return location.origin.replace(/\/$/, '');
+      }
+    } catch (e) { }
+    return (CL.transport && CL.transport.bridge.DASAR) || 'http://127.0.0.1:8790';
   };
   C.jalurAktif = function () { var s = $('jalurCetak'); return s ? s.value : 'unduh'; };
   C._defaultPrinter = null;
