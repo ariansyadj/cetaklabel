@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Jembatan cetak lokal CetakLabel — mengirim byte TSPL mentah ke printer thermal.
+
+Jalankan:
+    python3 bridge.py                # server di http://127.0.0.1:8790
+    python3 bridge.py --port 9000    # ganti port
+    python3 bridge.py --host 0.0.0.0 # izinkan diakses device lain (mis. iPad → bridge di PC)
+    python3 bridge.py --selftest     # uji mandiri tanpa printer asli
+
+Jalur (mode):
+    spool  — Windows: driver printer + StartDocPrinter RAW  (butuh pywin32: pip install pywin32)
+             Linux/macOS: lp -d <printer> -o raw  (CUPS)
+    tcp    — langsung ke printer LAN/mDNS, port 9100 (mis. BP-TR110 lewat jaringan)
+    file   — tulis .prn ke disk (uji/debug, tanpa printer)
+
+API (JSON):
+    GET  /status            {ok, versi, os, mode, printers:[{nama, backend, default}]}
+    GET  /printers          sama
+    POST /print             {mode, printer?, host?, port?, data_b64}
+                            -> {ok, job_id, byte, backend, detail?}
+    GET  /job/<id>          status job terakhir
+
+Catatan:
+- Hanya stdlib. pywin32 hanya perlu di Windows untuk mengirim lewat spooler.
+- Token/tidak ada data sensitif yang disimpan; isi RAM saja.
+- Default hanya menerima koneksi dari loopback. Gunakan --allow-remote kalau
+  diakses dari device lain (mis. iPad), tetap di jaringan lokal.
+"""
+import argparse
+import base64
+import json
+import os
+import platform
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSI = "1.0"
+DEFAULT_PORT = 8790
+MAX_BYTE = 20 * 1024 * 1024
+JOBS = {}
+JOB_LOCK = threading.Lock()
+ALLOW_REMOTE = False
+
+
+# ---------------------------------------------------------------- util
+def log(pesan):
+    print("[%s] %s" % (time.strftime("%H:%M:%S"), pesan), flush=True)
+
+
+def bytes_dari_b64(b64):
+    if not isinstance(b64, str) or not b64.strip():
+        raise ValueError("data_b64 kosong")
+    try:
+        data = base64.b64decode(b64, validate=False)
+    except Exception as e:
+        raise ValueError("data_b64 bukan base64 valid: %s" % e)
+    if not data:
+        raise ValueError("data_b64 berisi 0 byte")
+    if len(data) > MAX_BYTE:
+        raise ValueError("data terlalu besar: %.1f MB (maks %d MB)" % (len(data) / 1048576.0, MAX_BYTE // 1048576))
+    return data
+
+
+# ---------------------------------------------------------------- printer
+def printer_windows():
+    """Daftar printer Windows. Coba pywin32, fallback PowerShell."""
+    hasil = []
+    default = None
+    try:
+        import win32print  # type: ignore
+        flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
+        for p in win32print.EnumPrinters(flags):
+            nama = p.get("pPrinterName")
+            if nama:
+                hasil.append({"nama": nama, "backend": "spooler", "default": bool(p.get("pDefault"))})
+            if p.get("pDefault"):
+                default = nama
+    except Exception as e:
+        log("pywin32 tidak tersedia (%s) — fallback PowerShell" % e)
+        try:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Printer | ForEach-Object { $_.Name }"],
+                capture_output=True, text=True, timeout=15)
+            for baris in out.stdout.splitlines():
+                baris = baris.strip()
+                if baris:
+                    hasil.append({"nama": baris, "backend": "spooler", "default": False})
+        except Exception as e2:
+            log("Gagal daftar printer via PowerShell: %s" % e2)
+    return hasil, default
+
+
+def printer_cups():
+    """Daftar printer CUPS (Linux/macOS) via lpstat."""
+    hasil, default = [], None
+    try:
+        out = subprocess.run(["lpstat", "-p", "-d"], capture_output=True, text=True, timeout=15)
+        teks = (out.stdout or "") + (out.stderr or "")
+        for baris in teks.splitlines():
+            baris = baris.strip()
+            if baris.startswith("printer "):
+                hasil.append({"nama": baris.split()[1], "backend": "cups", "default": False})
+            elif baris.startswith("default printer:"):
+                default = baris.split(":", 1)[1].strip()
+        for p in hasil:
+            if p["nama"] == default:
+                p["default"] = True
+    except Exception as e:
+        log("lpstat gagal: %s" % e)
+    return hasil, default
+
+
+def kumpulkan_printer():
+    os_ = platform.system()
+    if os_ == "Windows":
+        printers, default = printer_windows()
+    else:
+        printers, default = printer_cups()
+    return {
+        "ok": True,
+        "versi": VERSI,
+        "os": os_,
+        "py": platform.python_version(),
+        "printers": printers,
+        "default": default,
+        "bisa_spool": bool(__import__("importlib").util.find_spec("win32print")) if os_ == "Windows" else bool(__import__("shutil").which("lp")),
+    }
+
+
+# ---------------------------------------------------------------- kirim
+def kirim_spool(data, printer):
+    if platform.system() == "Windows":
+        try:
+            import win32print  # type: ignore
+        except ImportError:
+            raise RuntimeError("pywin32 belum ada di Windows — jalankan: pip install pywin32")
+        nama = printer
+        if not nama:
+            _, default = printer_windows()
+            nama = default
+        if not nama:
+            raise RuntimeError("nama printer Kosong (isilah atau pasang default printer)")
+        h = win32print.OpenPrinter(nama)
+        try:
+            job = win32print.StartDocPrinter(h, 1, ("CetakLabel", None, "RAW"))
+            win32print.StartPagePrinter(h)
+            win32print.WritePrinter(h, data)
+            win32print.EndPagePrinter(h)
+            win32print.EndDocPrinter(h)
+        finally:
+            win32print.ClosePrinter(h)
+        return {"backend": "spooler-raw", "printer": nama, "job_id": str(job)}
+    # CUPS
+    if not printer:
+        raise RuntimeError("nama printer Kosong")
+    nama = printer.split()[0]
+    if not __import__("shutil").which("lp"):
+        raise RuntimeError("perintah 'lp' tidak ditemukan (cups-client belum terpasang)")
+    p = subprocess.run(["lp", "-d", nama, "-o", "raw"], input=data, capture_output=True, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError("lp gagal: %s" % (p.stderr.decode("utf-8", "ignore")[:300] or p.returncode))
+    return {"backend": "cups-raw", "printer": nama}
+
+
+def kirim_tcp(data, host, port=9100):
+    if not host:
+        raise RuntimeError("IP printer kosong")
+    port = int(port or 9100)
+    t0 = time.time()
+    s = socket.create_connection((host, port), timeout=10)
+    try:
+        s.sendall(data)
+        try:
+            s.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+    finally:
+        s.close()
+    return {"backend": "tcp", "host": host, "port": port, "ms": int((time.time() - t0) * 1000)}
+
+
+def kirim_file(data, path=None):
+    path = path or os.path.join(tempfile.gettempdir(), "cetaklabel-%s.prn" % uuid.uuid4().hex[:8])
+    with open(path, "wb") as f:
+        f.write(data)
+    return {"backend": "file", "path": path}
+
+
+# ---------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    server_version = "CetakLabelBridge/" + VERSI
+
+    def log_message(self, fmt, *args):  # biarkan log_entry yang menulis
+        pass
+
+    def log_entry(self, pesan):
+        log("%s %s" % (self.command, pesan))
+
+    # --- CORS (termasuk Private Network Access untuk Chrome) ---
+    def _cors(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "content-type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Access-Control-Max-Age", "600")
+
+    def _json(self, kode, obj):
+        badan = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(kode)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(badan)))
+        self._cors()
+        self.end_headers()
+        self.wfile.write(badan)
+
+    def _remote_ok(self):
+        if ALLOW_REMOTE:
+            return True
+        ip = self.client_address[0]
+        return ip.startswith("127.") or ip in ("::1", "localhost")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._cors()
+        self.end_headers()
+
+    def do_GET(self):
+        jalur = self.path.split("?")[0]
+        if not self._remote_ok():
+            return self._json(403, {"ok": False, "error": "hanya menerima koneksi lokal (jalankan --allow-remote bila perlu)"})
+        if jalur in ("/", "/status", "/printers"):
+            return self._json(200, kumpulkan_printer())
+        if jalur.startswith("/job/"):
+            jid = jalur.rsplit("/", 1)[-1]
+            with JOB_LOCK:
+                job = JOBS.get(jid)
+            if not job:
+                return self._json(404, {"ok": False, "error": "job tidak ditemukan", "job_id": jid})
+            return self._json(200, {"ok": True, "job": job})
+        return self._json(404, {"ok": False, "error": "endpoint tidak dikenal: %s" % jalur})
+
+    def do_POST(self):
+        if not self._remote_ok():
+            return self._json(403, {"ok": False, "error": "hanya menerima koneksi lokal"})
+        if self.path.split("?")[0] != "/print":
+            return self._json(404, {"ok": False, "error": "endpoint tidak dikenal"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0:
+                raise ValueError("body kosong")
+            req = json.loads(self.rfile.read(n).decode("utf-8"))
+            mode = (req.get("mode") or "spool").lower()
+            data = bytes_dari_b64(req.get("data_b64"))
+            jid = uuid.uuid4().hex[:10]
+            if mode == "spool":
+                detail = kirim_spool(data, req.get("printer"))
+            elif mode == "tcp":
+                detail = kirim_tcp(data, req.get("host"), req.get("port") or 9100)
+            elif mode == "file":
+                detail = kirim_file(data, req.get("path"))
+            else:
+                return self._json(400, {"ok": False, "error": "mode tidak dikenal: %s" % mode})
+            job = {"job_id": jid, "mode": mode, "byte": len(data), "waktu": time.strftime("%Y-%m-%d %H:%M:%S"), "detail": detail}
+            with JOB_LOCK:
+                JOBS[jid] = job
+                for k in list(JOBS.keys())[:-20]:
+                    JOBS.pop(k, None)
+            self.log_entry("/print mode=%s byte=%d -> %s" % (mode, len(data), detail.get("backend")))
+            return self._json(200, {"ok": True, **job})
+        except Exception as e:
+            self.log_entry("/print GAGAL: %s" % e)
+            return self._json(400, {"ok": False, "error": str(e)})
+
+
+# ---------------------------------------------------------------- selftest
+def selftest():
+    ok = True
+    data = b'SIZE 40 mm,30 mm\r\nGAP 3 mm,0 mm\r\nCLS\r\nTEXT 12,12,"2",0,1,1,"TES"\r\nPRINT 1,1\r\n'
+
+    st = kumpulkan_printer()
+    print("1) status: os=%s py=%s printer=%d bisa_spool=%s" % (st["os"], st["py"], len(st["printers"]), st["bisa_spool"]))
+
+    # file
+    try:
+        d = kirim_file(data, os.path.join(tempfile.gettempdir(), "cetaklabel-selftest.prn"))
+        sama = open(d["path"], "rb").read() == data
+        print("2) mode=file: %s (%d byte, cocok=%s)" % ("OK" if sama else "GAGAL", d and len(data), sama))
+        ok = ok and sama
+    except Exception as e:
+        print("2) mode=file GAGAL: %s" % e); ok = False
+
+    # tcp ke printer palsu
+    try:
+        terima = {}
+
+        def server():
+            s = socket.socket()
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", 0))
+            s.listen(1)
+            terima["port"] = s.getsockname()[1]
+            c, _ = s.accept()
+            buf = b""
+            while True:
+                bagian = c.recv(4096)
+                if not bagian:
+                    break
+                buf += bagian
+            terima["data"] = buf
+            c.close(); s.close()
+
+        t = threading.Thread(target=server, daemon=True)
+        t.start()
+        while "port" not in terima:
+            time.sleep(0.02)
+        d = kirim_tcp(data, "127.0.0.1", terima["port"])
+        t.join(timeout=5)
+        sama = terima.get("data") == data
+        print("3) mode=tcp ke printer palsu port %s: %s (%d byte, cocok=%s)" % (d["port"], "OK" if sama else "GAGAL", len(data), sama))
+        ok = ok and sama
+    except Exception as e:
+        print("3) mode=tcp GAGAL: %s" % e); ok = False
+
+    # tcp ke host yang tidak ada -> harus error rapi
+    try:
+        kirim_tcp(data, "127.0.0.1", 1)
+        print("4) tcp ke port tertutup: GAGAL (tidak error)")
+        ok = False
+    except Exception as e:
+        print("4) tcp ke port tertutup: OK (error rapi: %s)" % str(e)[:60])
+
+    print("\n%s" % ("SELFTEST LULUS ✅" if ok else "SELFTEST GAGAL ❌"))
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------- main
+def main():
+    global ALLOW_REMOTE
+    ap = argparse.ArgumentParser(description="Jembatan cetak CetakLabel")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--allow-remote", action="store_true", help="terima koneksi device lain (butuh --host 0.0.0.0)")
+    ap.add_argument("--selftest", action="store_true")
+    args = ap.parse_args()
+
+    if args.selftest:
+        return selftest()
+
+    ALLOW_REMOTE = args.allow_remote
+    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    log("CetakLabel Bridge v%s siap di http://%s:%d  (os=%s)" % (VERSI, args.host, args.port, platform.system()))
+    log("Jalur: POST /print {mode: spool|tcp|file, data_b64}   ·   GET /status")
+    if platform.system() == "Windows":
+        ada = bool(__import__("importlib").util.find_spec("win32print"))
+        log("pywin32 %s" % ("tersedia" if ada else "BELUM ada — spooler Windows butuh: pip install pywin32"))
+    else:
+        log("CUPS: %s" % ("siap (lp)" if __import__("shutil").which("lp") else "belum terpasang (cups-client)"))
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        log("dihentikan")
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

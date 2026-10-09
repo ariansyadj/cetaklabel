@@ -134,4 +134,112 @@
     });
   };
 
+// ---------- cetak langsung (M2) ----------
+  var _stop = false;
+  C._abort = null;
+
+  C.dasarBridge = function () {
+    var v = null;
+    try { v = localStorage.getItem('cetaklabel.bridge.v1'); } catch (e) { }
+    return (v || (CL.transport && CL.transport.bridge.DASAR) || 'http://127.0.0.1:8790').replace(/\/$/, '');
+  };
+  C.jalurAktif = function () { var s = $('jalurCetak'); return s ? s.value : 'unduh'; };
+  C.stopDiminta = function () { return _stop; };
+  C.hentikan = function () {
+    _stop = true;
+    if (C._abort) { try { C._abort.abort(); } catch (e) { } }
+    CL.app.toast('Dihentikan');
+  };
+
+  C.progres = function (persen, ket) {
+    var bar = $('progresCetak'), isi = $('progresIsi'), pet = $('bridgePetunjuk'), stop = $('btStopCetak');
+    if (bar) bar.style.display = 'block';
+    if (isi) isi.style.width = Math.max(0, Math.min(100, persen)) + '%';
+    if (pet && ket) { pet.textContent = ket; pet.style.color = ''; }
+    if (stop) stop.style.display = '';
+  };
+  C.selesaiProgres = function (ket, ok) {
+    var stop = $('btStopCetak'), pet = $('bridgePetunjuk');
+    if (stop) stop.style.display = 'none';
+    if (pet && ket) { pet.textContent = ket; pet.style.color = ok ? 'var(--hijau)' : 'var(--merah)'; }
+  };
+
+  C.cekBridge = function () {
+    var dasar = C.dasarBridge();
+    var info = $('bridgeInfo');
+    if (info) info.textContent = 'memeriksa ' + dasar + ' …';
+    return CL.transport.bridge.status(dasar, 1500)
+      .then(function (st) {
+        var daftar = (st.printers || []);
+        var dl = $('daftarPrinter');
+        if (dl) {
+          dl.innerHTML = '';
+          daftar.forEach(function (p) {
+            var o = document.createElement('option');
+            o.value = p.nama;
+            if (p.default) o.label = '(default)';
+            dl.appendChild(o);
+          });
+        }
+        var inp = $('printerNama');
+        if (inp && !inp.value && st.default) inp.value = st.default;
+        var ket = '🟢 v' + st.versi + ' · ' + st.os + ' · ' + daftar.length + ' printer' + (st.bisa_spool ? '' : ' · spooler TIDAK aktif');
+        if (info) info.textContent = ket;
+        CL.app.logCetak('🔌 jembatan ' + dasar + ' → ' + ket);
+        CL.app.toast('Jembatan aktif · ' + daftar.length + ' printer', 'ok');
+        return st;
+      })
+      .catch(function (e) {
+        if (info) info.textContent = '🔴 tidak ada jembatan di ' + dasar;
+        CL.app.logCetak('🔴 jembatan tidak aktif: ' + (e && e.message ? e.message : e));
+        return null;
+      });
+  };
+
+  C.kirim = function (teks) {
+    var jalur = C.jalurAktif();
+    var host = $('tcpHost') ? $('tcpHost').value.trim() : '';
+    var port = $('tcpPort') ? (parseInt($('tcpPort').value, 10) || 9100) : 9100;
+    var printer = $('printerNama') ? $('printerNama').value.trim() : '';
+    if (jalur === 'bridge-spool' || jalur === 'bridge-tcp') {
+      var mode = jalur === 'bridge-spool' ? 'spool' : 'tcp';
+      C._abort = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      return CL.transport.bridge.cetak(C.dasarBridge(), {
+        mode: mode, printer: printer, host: host, port: port,
+        data_b64: CL.transport.bridge.b64(teks)
+      }, { signal: C._abort ? C._abort.signal : undefined });
+    }
+    if (jalur === 'usb') {
+      if (!CL.transport.usb.supported()) return Promise.reject(new Error('WebUSB tidak tersedia di browser ini'));
+      return CL.transport.usb.kirim(CL.transport.bridge.teksKeUint8(teks), function (p, k) { C.progres(70 + p * 0.3, k); });
+    }
+    if (jalur === 'dialog') { C.cetakDialog(); return Promise.resolve({ backend: 'dialog' }); }
+    unduhBerkas(namaFile('prn'), teks);
+    return Promise.resolve({ backend: 'unduh' });
+  };
+
+  C.cetakLive = function (semua) {
+    var s = S();
+    var baris = C.barisData();
+    if (semua && !baris.length) { CL.app.toast('Tidak ada baris terpilih', 'err'); return; }
+    _stop = false;
+    var input = semua ? baris : (baris.length ? [baris[0]] : [null]);
+    C.progres(15, (semua ? 'Menyiapkan ' + baris.length + ' baris…' : 'Menyiapkan 1 label…') + ' · jalur=' + C.jalurAktif());
+    C.siapkanGambar(s.tpl).then(function () {
+      var j = CL.tspl.genJob(s.tpl, input, opsiUI());
+      C.progres(55, j.jumlahLabel + ' label · ' + (j.teks.length / 1024).toFixed(1) + ' KB — mengirim…');
+      return C.kirim(j.teks).then(function (info) {
+        var b = (info && info.backend) ? info.backend : C.jalurAktif();
+        CL.app.logCetak('🖨 ' + (semua ? 'batch ' + j.jumlahLabel : 'tes 1') + ' label via ' + b);
+        CL.app.toast('Terkirim via ' + b, 'ok');
+        C.selesaiProgres('Terkirim ✅ ' + new Date().toLocaleTimeString('id-ID') + ' (' + b + ')', true);
+      });
+    }).catch(function (e) {
+      var pesan = (e && e.name === 'AbortError') ? 'dibatalkan' : (e && e.message ? e.message : String(e));
+      CL.app.logCetak('❌ cetak gagal: ' + pesan);
+      CL.app.toast('Gagal: ' + pesan, 'err');
+      C.selesaiProgres('Gagal: ' + pesan, false);
+    });
+  };
+
 })(typeof window !== 'undefined' ? window : this);

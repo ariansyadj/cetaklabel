@@ -145,6 +145,41 @@
     </div>
   </div>
   <div class="kartu">
+    <h3>Cetak Langsung <span id="bridgeInfo" class="muted kecil"></span></h3>
+    <label class="barisform">Jalur:
+      <select id="jalurCetak">
+        <option value="unduh">Unduh .prn (default, paling aman)</option>
+        <option value="bridge-spool">Jembatan — printer USB (driver RAW, Windows)</option>
+        <option value="bridge-tcp">Jembatan — printer LAN (TCP 9100)</option>
+        <option value="usb">WebUSB langsung (Chrome/Edge)</option>
+        <option value="dialog">Dialog cetak browser (uji skala)</option>
+      </select>
+    </label>
+    <div id="opsiSpool" class="barisform" style="display:none">
+      Printer:
+      <input id="printerNama" list="daftarPrinter" placeholder="mis. BLUEPRINT BP-TR110" style="min-width:13em">
+      <datalist id="daftarPrinter"></datalist>
+      <button id="btBridgeStatus" class="kecilbtn">🔌 Cek jembatan</button>
+    </div>
+    <div id="opsiTcp" class="barisform" style="display:none">
+      IP printer: <input id="tcpHost" placeholder="192.168.1.50" style="width:9em">
+      port: <input id="tcpPort" value="9100" style="width:5em">
+    </div>
+    <div class="barisaksi">
+      <button id="btTesCetak" class="kecilbtn">🧪 Tes cetak 1 label</button>
+      <button id="btCetakSemua" class="utama">🖨 Cetak semua baris terpilih</button>
+      <button id="btStopCetak" class="kecilbtn danger" style="display:none">⏹ Stop</button>
+    </div>
+    <div class="progres" id="progresCetak" style="display:none"><div id="progresIsi"></div></div>
+    <div class="muted kecil" id="bridgePetunjuk"></div>
+    <div class="barisform kecil muted">
+      Alamat jembatan:
+      <input id="bridgeBasis" placeholder="http://127.0.0.1:8790" style="width:15em">
+      <button id="btSimpanBasis" class="kecilbtn">Simpan</button>
+      (isi IP PC kalau jembatan jalan di PC dan kamu buka dari iPad)
+    </div>
+  </div>
+  <div class="kartu">
     <h3>Log</h3>
     <div id="logCetak" class="log"></div>
   </div>
@@ -210,6 +245,9 @@
 <script src="js/kanvas.js"></script>
 <script src="js/properti.js"></script>
 <script src="js/data.js"></script>
+<script src="js/transport/bridge.js"></script>
+<script src="js/transport/usb.js"></script>
+<script src="js/transport/serial.js"></script>
 <script src="js/cetak.js"></script>
 <script src="js/app.js"></script>
 </body>

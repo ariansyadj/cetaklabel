@@ -137,7 +137,11 @@
     if (nama === 'desain') requestAnimationFrame(function () { CL.kanvas.render(); });
     if (nama === 'desain') renderPvBar();
     if (nama === 'data') renderData();
-    if (nama === 'cetak') renderCetak();
+    if (nama === 'cetak') {
+      renderCetak();
+      updateOpsiJalur();
+      if (!cekBridgeSudah) { cekBridgeSudah = true; setTimeout(function () { CL.cetak.cekBridge(); }, 120); }
+    }
     if (nama === 'pengaturan') renderPengaturan();
     if (nama === 'template') renderTemplate();
   }
@@ -452,6 +456,24 @@
   var renderData = A.renderData, renderCetak = A.renderCetak,
       renderPengaturan = A.renderPengaturan, renderTemplate = A.renderTemplate;
 
+  // ---------- opsi jalur cetak langsung (M2) ----------
+  var cekBridgeSudah = false;
+  var PETUNJUK = {
+    'unduh': 'Unduh .prn — kirim ke printer memakai tool vendor, tool raw, atau lewat jembatan (di bawah).',
+    'bridge-spool': 'Butuh <b>bridge.py</b> di PC: <code>python3 bridge/bridge.py</code> — Windows juga perlu <code>pip install pywin32</code>. Mengirim lewat driver printer (datatype RAW).',
+    'bridge-tcp': 'Butuh bridge.py. Printer harus di jaringan yang sama — isi IP printer TR110 (port 9100).',
+    'usb': 'WebUSB — hanya Chrome/Edge desktop. Di Windows sering diblok driver vendor → pakai Jembatan USB saja.',
+    'dialog': 'Dialog cetak browser — untuk uji skala. Pastikan: skala 100%, margin None, dan printer yang benar.'
+  };
+  function updateOpsiJalur() {
+    var j = $('jalurCetak') ? $('jalurCetak').value : 'unduh';
+    var spool = $('opsiSpool'), tcp = $('opsiTcp'), pet = $('bridgePetunjuk');
+    if (spool) spool.style.display = (j === 'bridge-spool') ? '' : 'none';
+    if (tcp) tcp.style.display = (j === 'bridge-tcp') ? '' : 'none';
+    if (pet) pet.innerHTML = PETUNJUK[j] || '';
+  }
+  A.updateOpsiJalur = updateOpsiJalur;
+
   function renderPresetSelect() {
     var sel = $('presetBaru');
     sel.innerHTML = '';
@@ -620,6 +642,19 @@
       $(id).addEventListener('change', function () { renderCetak(); });
     });
 
+    // cetak langsung (M2)
+    $('btBridgeStatus').addEventListener('click', function () { CL.cetak.cekBridge(); });
+    $('btTesCetak').addEventListener('click', function () { CL.cetak.cetakLive(false); });
+    $('btCetakSemua').addEventListener('click', function () { CL.cetak.cetakLive(true); });
+    $('btStopCetak').addEventListener('click', function () { CL.cetak.hentikan(); });
+    $('jalurCetak').addEventListener('change', updateOpsiJalur);
+    $('btSimpanBasis').addEventListener('click', function () {
+      var v = ($('bridgeBasis').value || '').trim() || 'http://127.0.0.1:8790';
+      try { localStorage.setItem('cetaklabel.bridge.v1', v); } catch (e) { }
+      CL.app.toast('Alamat jembatan disimpan', 'ok');
+      CL.cetak.cekBridge();
+    });
+
     // template page
     $('btTplBaru').addEventListener('click', function () {
       var id = $('presetBaru').value;
@@ -711,6 +746,8 @@
 
     renderPresetSelect();
     renderSemua();
+    try { $('bridgeBasis').value = localStorage.getItem('cetaklabel.bridge.v1') || 'http://127.0.0.1:8790'; } catch (e) { }
+    updateOpsiJalur();
     pindahTab('desain');
     CL.kanvas.fit(); // langsung, jangan tunggu rAF (rAF bisa beku di tab background)
     requestAnimationFrame(function () {

@@ -14,7 +14,7 @@ Inspirasi alur kerja DLabel; 100% offline, tanpa akun, data tersimpan lokal.
 | Output | ✅ unduh `.prn` (TSPL), salin perintah, pratinjau ≈1:1, tes 1 label |
 | Validasi | ✅ checksum EAN13/UPC, ITF, Code39, kolom kosong, elemen keluar batas |
 | Unit test | ✅ 104 assertion (node) · mutation check dilakukan |
-| **Cetak langsung USB/LAN** | ⏳ M2 (jembatan lokal + WebUSB) |
+| **Cetak langsung USB/LAN** | ✅ M2 — 5 jalur: unduh .prn · jembatan USB (spooler RAW) · jembatan LAN (TCP 9100) · WebUSB · dialog browser |
 | Simulator visual penuh + poles | ⏳ M3 |
 
 ## Cara pakai

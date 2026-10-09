@@ -105,6 +105,10 @@ table.dt tr.barisAktif td { background: #f0f7ff; }
 .log { font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; background: #0f172a; color: #d1fae5; border-radius: 8px; padding: 8px 10px; max-height: 200px; overflow: auto; white-space: pre-wrap; }
 .log:empty::before { content: '(kosong)'; color: #64748b; }
 
+/* progres cetak */
+.progres { height: 10px; background: var(--abu2); border-radius: 6px; overflow: hidden; margin: 8px 0; }
+.progres > div { height: 100%; width: 0; background: linear-gradient(90deg, #1256a0, #3b82f6); transition: width .2s; }
+
 /* modal */
 #modal { position: fixed; inset: 0; background: rgba(15,23,42,.55); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 12px; }
 #modal.sembunyi { display: none; }
