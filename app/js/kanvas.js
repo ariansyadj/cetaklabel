@@ -73,6 +73,14 @@
     var badge = document.createElement('div');
     badge.className = 'badge';
     box.appendChild(badge);
+    // PERINGATAN: barcode/QR yang belum di-bind selalu memakai teks desain
+    if ((el.tipe === 'barcode' || el.tipe === 'qr') && !el.bind) {
+      var warn = document.createElement('div');
+      warn.className = 'warnBind';
+      warn.textContent = '⚠';
+      warn.title = 'Belum di-bind ke kolom data — isinya tetap teks desain';
+      box.appendChild(warn);
+    }
     // handle resize
     if (TIPE_BISA_RESIZE[el.tipe]) {
       ['tl', 'tr', 'bl', 'br'].forEach(function (c) {

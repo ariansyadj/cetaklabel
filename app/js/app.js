@@ -75,46 +75,81 @@
   A.redo = function () { if (!S.redo.length) return; S.undo.push(snapshot()); terapkan(S.redo.pop()); };
 
   // ---------- konteks data utk pratinjau kanvas ----------
+  // Baris yang boleh ditampilkan pratinjau: TERCENTANG **dan** cocok pencarian (kalau ada).
+  // Sengaja memakai barisAsli + filter yang sama dengan tabel Data, supaya pratinjau
+  // selalu sinkron dengan yang dilihat user (termasuk setelah filter/centang berubah).
+  function indeksPratinjau() {
+    var out = [];
+    if (!S.data) return out;
+    var q = (S.cari || '').trim().toLowerCase();
+    S.data.rows.forEach(function (r, i) {
+      if (!S.pilih[String(i)]) return;
+      if (q && !barisAda(i, q)) return;
+      out.push(i);
+    });
+    return out;
+  }
+  function barisPratinjau() {
+    var peta = (S.tpl && S.tpl.bindings) || {};
+    return indeksPratinjau().map(function (i) {
+      var src = S.data.rows[i], o = { __kopi: src.__kopi };
+      Object.keys(peta).forEach(function (k) {
+        var kolom = peta[k];
+        if (kolom) o[k] = src[kolom];
+      });
+      return o;
+    });
+  }
+  A.indeksPratinjau = indeksPratinjau;
+  A.barisPratinjau = barisPratinjau;
+
   function ctxData() {
-    var baris = [];
-    try { baris = CL.cetak.barisData(); } catch (e) { baris = []; }
+    var baris = barisPratinjau();
     if (!baris.length) return { baris: null, no: 1, serial: 1, tanggal: new Date() };
     var i = Math.min(Math.max(0, S.pratinjauIdx || 0), baris.length - 1);
-    return { baris: baris[i], no: i + 1, serial: 1, tanggal: new Date() };
+    var asli = indeksPratinjau();
+    return { baris: baris[i], no: (asli[i] || 0) + 1, serial: i + 1, tanggal: new Date() };
   }
   S.ctxData = ctxData;
 
-  // ---------- bar pratinjau data (◀ ▶ antar baris tercentang) ----------
+  // ---------- bar pratinjau data (◀ ▶ antar baris tercentang & cocok cari) ----------
   function renderPvBar() {
     var info = $('pvInfo'), sku = $('pvSku'), bPrev = $('btPvPrev'), bNext = $('btPvNext');
     if (!info) return;
-    var baris = [];
-    try { baris = CL.cetak.barisData(); } catch (e) { baris = []; }
+    var baris = barisPratinjau();
     if (!baris.length) {
-      info.textContent = 'Pratinjau: tanpa data — impor & centang baris di tab Data';
+      info.textContent = (S.data ? 'Tidak ada baris tercentang yang cocok' : 'Pratinjau: tanpa data — impor & centang baris di tab Data');
       if (sku) sku.textContent = '';
       if (bPrev) { bPrev.disabled = true; bNext.disabled = true; }
       return;
     }
     var i = Math.min(Math.max(0, S.pratinjauIdx || 0), baris.length - 1);
     S.pratinjauIdx = i;
-    info.textContent = 'Baris ' + (i + 1) + ' / ' + baris.length;
+    info.textContent = 'Baris ' + (i + 1) + ' / ' + baris.length + ((S.cari || '').trim() ? ' · cari' : '');
     if (sku) {
       var b = baris[i] || {};
       var tampil = [b.sku, b.nama, b.varian].filter(function (v) { return v; }).join(' · ');
       if (!tampil) tampil = Object.keys(b).filter(function (k) { return k !== '__kopi' && b[k]; }).map(function (k) { return b[k]; }).join(' · ');
-      sku.textContent = tampil.slice(0, 70);
+      sku.textContent = 'no. ' + (indeksPratinjau()[i] + 1) + (tampil ? ' · ' + tampil.slice(0, 60) : '');
     }
     if (bPrev) { bPrev.disabled = false; bNext.disabled = false; }
   }
   A.renderPvBar = renderPvBar;
 
+  // Segarkan semua yang bergantung pada baris pratinjau (bar, kanvas, panel properti).
+  function segarkanSemua() {
+    renderPvBar();
+    CL.kanvas.renderUlangIsi();
+    CL.properti.render();
+  }
+  A.segarkanSemua = segarkanSemua;
+
   function pvPindah(delta) {
-    var baris = [];
-    try { baris = CL.cetak.barisData(); } catch (e) { baris = []; }
+    var baris = barisPratinjau();
     if (!baris.length) return;
     S.pratinjauIdx = (Math.min(Math.max(0, S.pratinjauIdx || 0), baris.length - 1) + delta + baris.length) % baris.length;
     CL.kanvas.renderUlangIsi();
+    CL.properti.render();
     renderPvBar();
   }
 
@@ -207,7 +242,7 @@
         A.pushUndo();
         tpl.bindings[k] = sel.value;
         A.simpanDebounce(); renderData(); renderCetak();
-        CL.kanvas.renderUlangIsi();
+        segarkanSemua();
       });
       baris.appendChild(sel);
       host.appendChild(baris);
@@ -259,7 +294,7 @@
     cbAll.title = 'Pilih / lepas semua baris (atau hasil pencarian)';
     cbAll.addEventListener('change', function () {
       cocok.forEach(function (i) { S.pilih[String(i)] = cbAll.checked; });
-      renderData(); renderCetak(); CL.kanvas.renderUlangIsi(); renderPvBar();
+      renderData(); renderCetak(); segarkanSemua();
     });
     thCek.appendChild(cbAll); trh.appendChild(thCek);
     ['kopi', '#'].concat(S.data.header).forEach(function (h) {
@@ -282,8 +317,7 @@
         S.pilih[String(i)] = cb.checked;
         tr.classList.toggle('barisAktif', cb.checked);
         renderData(); renderCetak();
-        CL.kanvas.renderUlangIsi();
-        renderPvBar();
+        segarkanSemua();
       });
       tdCek.appendChild(cb); tr.appendChild(tdCek);
       var tdKopi = document.createElement('td');
@@ -355,8 +389,7 @@
     var ci = $('cariData'); if (ci) ci.value = '';
     A.simpanDebounce();
     renderData(); renderCetak();
-    CL.kanvas.renderUlangIsi();
-    renderPvBar();
+    segarkanSemua();
     A.toast('Data dimuat: ' + S.data.rows.length + ' baris', 'ok');
   }
   A.muatTabel = muatTabel;
@@ -700,20 +733,20 @@
       if (!S.data) return;
       S.data.rows.forEach(function (r, i) { S.pilih[String(i)] = true; });
       renderData(); renderCetak();
-      CL.kanvas.renderUlangIsi();
-      renderPvBar();
+      segarkanSemua();
     });
     $('btPilihNihil').addEventListener('click', function () {
       if (!S.data) return;
       S.pilih = {};
       renderData(); renderCetak();
-      CL.kanvas.renderUlangIsi();
-      renderPvBar();
+      segarkanSemua();
     });
     $('cariData').addEventListener('input', function () {
       S.cari = this.value || '';
       S.dataScroll = 0;
+      S.pratinjauIdx = 0;
       renderData();
+      segarkanSemua();   // pvBar + kanvas + properti ikut mengikuti filter
     });
     $('btPilihCari').addEventListener('click', function () {
       if (!S.data) return;
@@ -722,8 +755,7 @@
       var n = 0;
       S.data.rows.forEach(function (r, i) { if (barisAda(i, q)) { S.pilih[String(i)] = true; n++; } });
       renderData(); renderCetak();
-      CL.kanvas.renderUlangIsi();
-      renderPvBar();
+      segarkanSemua();
       A.toast(n + ' baris dipilih dari pencarian', 'ok');
     });
     $('btPvPrev').addEventListener('click', function () { pvPindah(-1); });

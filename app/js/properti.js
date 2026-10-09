@@ -219,6 +219,27 @@
       body.appendChild(cek(e.isi, 'Isi penuh (hitam)', function (v) { e.isi = v; }));
     }
 
+    if (['text', 'barcode', 'qr', 'serial', 'tanggal'].indexOf(e.tipe) !== -1) {
+      var cd = (CL.app.S && CL.app.S.ctxData) ? CL.app.S.ctxData() : {};
+      var n = CL.nilai.nilaiElemen(e, cd.baris, cd);
+      var peta = (S().tpl.bindings || {});
+      var sumber = e.bind === '#serial' ? 'nomor seri'
+        : e.bind === '#baris' ? 'nomor baris'
+        : e.bind ? ('kolom "' + (peta[e.bind] || e.bind) + '"')
+        : 'teks desain (belum di-bind)';
+      var blok = document.createElement('div');
+      blok.className = 'kotakinfo kecil';
+      blok.innerHTML = '<b>Isi saat ini:</b> ' + (n.teks === '' ? '<i>(kosong)</i>' : escHtml(n.teks).slice(0, 60)) +
+        '<br><span class="muted">sumber: ' + escHtml(sumber) + (cd.baris ? ' · baris #' + (cd.no || 1) : ' · tanpa data') + '</span>';
+      body.appendChild(blok);
+      if ((e.tipe === 'barcode' || e.tipe === 'qr') && !e.bind) {
+        var w = document.createElement('div');
+        w.className = 'isu warning';
+        w.innerHTML = '⚠️ Belum di-bind ke kolom data — isi tetap teks desain, tidak ikut berubah saat ganti baris. Set <b>Bind data</b> (mis. <code>sku</code>).';
+        body.appendChild(w);
+      }
+    }
+
     tampilIsu();
   };
 
@@ -235,6 +256,10 @@
   }
 
   // ---------- validasi ----------
+  function escHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
   function tampilIsu() {
     var isu = $('propIsu');
     var e = el();
