@@ -7,7 +7,7 @@
   var KUNCI_TPL = 'cetaklabel.templates.v1';
   var KUNCI_AKTIF = 'cetaklabel.aktif.v1';
 
-  var S = { tpl: null, pilihId: null, pxmm: 4, grid: true, snap: true, data: null, pilih: {}, undo: [], redo: [], sheets: null, pratinjauIdx: 0 };
+  var S = { tpl: null, pilihId: null, pxmm: 4, grid: true, snap: true, data: null, pilih: {}, undo: [], redo: [], sheets: null, pratinjauIdx: 0, cari: '', dataScroll: 0, rowH: 30, _start: -1, _scrollTick: false };
   A.S = S;
 
   function $(id) { return document.getElementById(id); }
@@ -147,6 +147,36 @@
   }
 
   // ---------- halaman DATA ----------
+  // Cari teks di seluruh kolom baris i (kecuali __kopi)
+  function barisAda(i, q) {
+    var r = S.data && S.data.rows && S.data.rows[i];
+    if (!r) return false;
+    for (var k in r) {
+      if (k === '__kopi') continue;
+      var v = r[k];
+      if (v == null) continue;
+      var s = (v instanceof Date) ? (v.getDate() + '-' + (v.getMonth() + 1) + '-' + v.getFullYear()) : String(v);
+      if (s.toLowerCase().indexOf(q) !== -1) return true;
+    }
+    return false;
+  }
+
+  A.barisAda = barisAda;
+
+  // Baris spacer untuk virtual scroll. PENTING: harus berisi <td> —
+  // <tr style="height:..."> tanpa sel TIDAK dirender tinggi oleh browser.
+  function spacerRow(px, kolom) {
+    var tr = document.createElement('tr');
+    tr.className = 'spacer';
+    var td = document.createElement('td');
+    td.colSpan = kolom;
+    td.style.height = Math.max(0, Math.round(px)) + 'px';
+    td.style.padding = '0';
+    td.style.border = '0';
+    tr.appendChild(td);
+    return tr;
+  }
+
   A.renderData = function () {
     var host = $('petaBody');
     if (!host) return;
@@ -205,19 +235,44 @@
       return;
     }
     var terpilih = S.data.rows.filter(function (r, i) { return S.pilih[String(i)]; }).length;
-    info.textContent = '· ' + S.data.rows.length + ' baris · terpilih ' + terpilih;
+    var q = (S.cari || '').trim().toLowerCase();
+    var semuaIdx = S.data.rows.map(function (_, i) { return i; });
+    var cocok = q ? semuaIdx.filter(function (i) { return barisAda(i, q); }) : semuaIdx;
+    var total = cocok.length;
+    info.textContent = '· ' + S.data.rows.length + ' baris · terpilih ' + terpilih +
+      (q ? ' · ' + total + ' cocok "' + (S.cari || '').trim() + '"' : '');
+
+    // --- virtual scroll: hanya ~70 baris dirender, sisanya di spacer ---
+    var rowH = S.rowH || 30;
+    var start = Math.max(0, Math.min(Math.max(0, total - 1), Math.floor((S.dataScroll || 0) / rowH) - 8));
+    var end = Math.min(total, start + 70);
+    S._start = start;
+
     var tabel = document.createElement('table');
     tabel.className = 'dt';
     var thead = document.createElement('thead');
     var trh = document.createElement('tr');
-    ['✓', 'kopi'].concat(S.data.header).forEach(function (h) {
+    var thCek = document.createElement('th');
+    var cbAll = document.createElement('input');
+    cbAll.type = 'checkbox';
+    cbAll.checked = total > 0 && cocok.every(function (i) { return S.pilih[String(i)]; });
+    cbAll.title = 'Pilih / lepas semua baris (atau hasil pencarian)';
+    cbAll.addEventListener('change', function () {
+      cocok.forEach(function (i) { S.pilih[String(i)] = cbAll.checked; });
+      renderData(); renderCetak(); CL.kanvas.renderUlangIsi(); renderPvBar();
+    });
+    thCek.appendChild(cbAll); trh.appendChild(thCek);
+    ['kopi', '#'].concat(S.data.header).forEach(function (h) {
       var th = document.createElement('th');
       th.textContent = h;
       trh.appendChild(th);
     });
     thead.appendChild(trh); tabel.appendChild(thead);
+
     var tb = document.createElement('tbody');
-    S.data.rows.slice(0, 50).forEach(function (r, i) {
+    if (start > 0) tb.appendChild(spacerRow(start * rowH, S.data.header.length + 3));
+    cocok.slice(start, end).forEach(function (i) {
+      var r = S.data.rows[i];
       var tr = document.createElement('tr');
       if (S.pilih[String(i)]) tr.className = 'barisAktif';
       var tdCek = document.createElement('td');
@@ -233,7 +288,7 @@
       tdCek.appendChild(cb); tr.appendChild(tdCek);
       var tdKopi = document.createElement('td');
       var inK = document.createElement('input');
-      inK.type = 'number'; inK.min = 1; inK.style.width = '3.5em';
+      inK.type = 'number'; inK.min = 1;
       inK.value = r.__kopi || '';
       inK.placeholder = String($('kopiDefault').value || 1);
       inK.addEventListener('change', function () {
@@ -241,6 +296,9 @@
         renderCetak();
       });
       tdKopi.appendChild(inK); tr.appendChild(tdKopi);
+      var tdNo = document.createElement('td');
+      tdNo.textContent = String(i + 1);
+      tr.appendChild(tdNo);
       S.data.header.forEach(function (h) {
         var td = document.createElement('td');
         var v = r[h];
@@ -249,14 +307,35 @@
       });
       tb.appendChild(tr);
     });
+    if (end < total) tb.appendChild(spacerRow((total - end) * rowH, S.data.header.length + 3));
     tabel.appendChild(tb);
     wrap.appendChild(tabel);
-    if (S.data.rows.length > 50) {
-      var ket = document.createElement('p');
-      ket.className = 'muted kecil';
-      ket.textContent = 'Menampilkan 50 baris pertama dari ' + S.data.rows.length + '.';
-      wrap.appendChild(ket);
+    if (!total) {
+      var k0 = document.createElement('p');
+      k0.className = 'muted';
+      k0.textContent = 'Tidak ada baris yang cocok dengan pencarian.';
+      wrap.appendChild(k0);
     }
+
+    // ukur tinggi baris asli (biar hitungan scroll akurat)
+    var barisReal = tb.querySelector('tr:not(.spacer)');
+    if (barisReal) { var hh = Math.round(barisReal.getBoundingClientRect().height); if (hh > 10) S.rowH = hh; }
+
+    // scroll: geser jendela baris (render ulang hanya bila jendela berubah).
+    // CATATAN: pakai setTimeout, BUKAN requestAnimationFrame — rAF beku saat tab tidak terlihat.
+    wrap.onscroll = function () {
+      var st = wrap.scrollTop;
+      var stRow = Math.max(0, Math.floor(st / (S.rowH || 30)) - 8);
+      if (stRow !== S._start) {
+        S.dataScroll = st;
+        var now = Date.now();
+        if (!S._scrollTick || now - (S._scrollAt || 0) > 80) {
+          S._scrollTick = true; S._scrollAt = now;
+          setTimeout(function () { S._scrollTick = false; renderData(); }, 0);
+        }
+      }
+    };
+    if (Math.abs(wrap.scrollTop - (S.dataScroll || 0)) > 2) wrap.scrollTop = S.dataScroll || 0;
   };
 
   function muatTabel(tabel, namaSumber) {
@@ -272,6 +351,8 @@
     });
     $('infoData').innerHTML = '📄 <b>' + namaSumber + '</b> — ' + S.data.rows.length + ' baris · ' + S.data.header.length + ' kolom';
     S.pratinjauIdx = 0;
+    S.cari = ''; S.dataScroll = 0; S._start = -1;
+    var ci = $('cariData'); if (ci) ci.value = '';
     A.simpanDebounce();
     renderData(); renderCetak();
     CL.kanvas.renderUlangIsi();
@@ -628,6 +709,22 @@
       renderData(); renderCetak();
       CL.kanvas.renderUlangIsi();
       renderPvBar();
+    });
+    $('cariData').addEventListener('input', function () {
+      S.cari = this.value || '';
+      S.dataScroll = 0;
+      renderData();
+    });
+    $('btPilihCari').addEventListener('click', function () {
+      if (!S.data) return;
+      var q = (S.cari || '').trim().toLowerCase();
+      if (!q) { A.toast('Isi kolom Cari dulu', 'err'); return; }
+      var n = 0;
+      S.data.rows.forEach(function (r, i) { if (barisAda(i, q)) { S.pilih[String(i)] = true; n++; } });
+      renderData(); renderCetak();
+      CL.kanvas.renderUlangIsi();
+      renderPvBar();
+      A.toast(n + ' baris dipilih dari pencarian', 'ok');
     });
     $('btPvPrev').addEventListener('click', function () { pvPindah(-1); });
     $('btPvNext').addEventListener('click', function () { pvPindah(1); });

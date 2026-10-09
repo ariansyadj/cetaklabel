@@ -23,6 +23,7 @@ Inspirasi alur kerja DLabel; 100% offline, tanpa akun, data tersimpan lokal.
 2. **Tab Desain** — tombol kiri menambah elemen; drag di kanvas; panel kanan mengatur properti.
    Di atas kanvas ada bar **◀ Baris x/y ▶** (atau `PageUp`/`PageDown`) untuk menelusuri **baris yang dicentang** di tab Data — kanvas ikut menampilkan SKU/nama/varian baris tersebut.
 3. **Tab Data** — impor file Excel/CSV. Cek pemetaan: `sku → SKU`, `nama → Produk`, `varian → Varian` (otomatis; bisa diubah).
+   Untuk **checklist produk**: ketik di kolom **Cari** → **☑ Pilih hasil pencarian** (hanya baris yang cocok yang tercentang), lalu centang/batalkan satu per satu. Tabel menangani **ribuan baris** (virtual scroll — hanya ±70 baris yang dirender), lengkap dengan nomor baris & kolom **kopi**.
 4. **Tab Cetak** — cek ringkasan (jumlah label & baris kertas) → **Unduh .prn**.
 5. **Kirim .prn ke printer** — jalur resmi (M2) menyusul; sementara lihat `PANDUAN-PRINT.md`.
 6. **Tab Pengaturan** — ukuran label, kolom roll, gap, density/speed, offset, codepage.

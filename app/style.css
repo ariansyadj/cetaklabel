@@ -96,9 +96,14 @@ label.kecil { font-size: 12.5px; }
 .isu.info { background: #eff6ff; color: var(--biru2); border: 1px solid #bfdbfe; }
 .isu.ok { background: #f0fdf4; color: var(--hijau); border: 1px solid #bbf7d0; }
 
-/* tabel data */
+/* tabel data (virtual scroll: ribuan baris tetap ringan) */
 .tabelwrap { overflow: auto; max-height: 420px; border: 1px solid var(--abu2); border-radius: 8px; }
+#tabelDataWrap { max-height: 430px; overflow: auto; border: 1px solid var(--abu2); border-radius: 8px; }
 table.dt { border-collapse: collapse; font-size: 12.5px; min-width: 100%; }
+table.dt tbody tr { height: 30px; }
+table.dt tr.spacer td { padding: 0; border: 0; background: transparent; }
+table.dt td input[type=number] { width: 3.5em; padding: 1px 3px; }
+table.dt td input[type=checkbox] { width: 16px; height: 16px; }
 table.dt th, table.dt td { border-bottom: 1px solid #eef2f7; padding: 4px 8px; text-align: left; white-space: nowrap; }
 table.dt th { background: #f8fafc; position: sticky; top: 0; z-index: 2; }
 table.dt tr.barisAktif td { background: #f0f7ff; }
