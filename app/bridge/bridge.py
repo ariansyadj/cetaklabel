@@ -28,6 +28,7 @@ Catatan:
 """
 import argparse
 import base64
+import importlib.util
 import json
 import os
 import platform
@@ -40,12 +41,21 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSI = "1.0"
+VERSI = "1.1"
 DEFAULT_PORT = 8790
 MAX_BYTE = 20 * 1024 * 1024
 JOBS = {}
 JOB_LOCK = threading.Lock()
 ALLOW_REMOTE = False
+TERJEMAH_ZPL = False
+
+try:
+    from zpl import tspl_ke_zpl  # dijalankan sebagai bridge/bridge.py
+except ImportError:
+    try:
+        from bridge.zpl import tspl_ke_zpl  # dijalankan sebagai modul
+    except ImportError:
+        tspl_ke_zpl = None
 
 
 # ---------------------------------------------------------------- util
@@ -75,12 +85,15 @@ def printer_windows():
     try:
         import win32print  # type: ignore
         flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
+        try:
+            default = win32print.GetDefaultPrinter()
+        except Exception:
+            default = None
         for p in win32print.EnumPrinters(flags):
-            nama = p.get("pPrinterName")
+            # EnumPrinters -> tuple (flags, deskripsi, nama, komentar)
+            nama = p[2] if isinstance(p, (tuple, list)) and len(p) >= 3 else str(p)
             if nama:
-                hasil.append({"nama": nama, "backend": "spooler", "default": bool(p.get("pDefault"))})
-            if p.get("pDefault"):
-                default = nama
+                hasil.append({"nama": nama, "backend": "spooler", "default": nama == default})
     except Exception as e:
         log("pywin32 tidak tersedia (%s) — fallback PowerShell" % e)
         try:
@@ -129,12 +142,58 @@ def kumpulkan_printer():
         "py": platform.python_version(),
         "printers": printers,
         "default": default,
-        "bisa_spool": bool(__import__("importlib").util.find_spec("win32print")) if os_ == "Windows" else bool(__import__("shutil").which("lp")),
+        "bisa_spool": bool(importlib.util.find_spec("win32print")) if os_ == "Windows" else bool(__import__("shutil").which("lp")),
     }
 
 
 # ---------------------------------------------------------------- kirim
 def kirim_spool(data, printer):
+    return _spool_windows(data, printer, "RAW")
+
+
+def kirim_gambar(data, printer, w_mm=None, h_mm=None):
+    """Kirim PNG ke driver printer lewat GDI (biar driver yang render; layout
+    persis 'Cetak via driver'). Butuh PIL (Image, ImageWin) + pywin32.
+    w_mm/h_mm = ukuran label fisik; kalau diisi, PNG digambar 1:1 mm (bukan
+    di-stretch ke seluruh area cetak) supaya posisi & skala sesuai desain."""
+    if platform.system() != "Windows":
+        raise RuntimeError("mode gambar (driver) hanya didukung di Windows")
+    try:
+        import win32ui
+        import win32con
+        from PIL import Image, ImageWin
+        import io as _io
+    except ImportError as e:
+        raise RuntimeError("butuh PIL + pywin32 untuk mode gambar: %s" % e)
+    nama = printer
+    if not nama:
+        _, default = printer_windows()
+        nama = default
+    if not nama:
+        raise RuntimeError("nama printer Kosong (isilah atau pasang default printer)")
+    img = Image.open(_io.BytesIO(data))
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    hdc = win32ui.CreateDC()
+    hdc.CreatePrinterDC(nama)
+    hdc.StartDoc("CetakLabel")
+    hdc.StartPage()
+    if w_mm and h_mm:
+        dpi_x = hdc.GetDeviceCaps(win32con.LOGPIXELSX)
+        dpi_y = hdc.GetDeviceCaps(win32con.LOGPIXELSY)
+        w = max(1, int(round(float(w_mm) / 25.4 * dpi_x)))
+        h = max(1, int(round(float(h_mm) / 25.4 * dpi_y)))
+    else:
+        w, h = img.width, img.height
+    dib = ImageWin.Dib(img)
+    dib.draw(hdc.GetHandleOutput(), (0, 0, w, h))
+    hdc.EndPage()
+    hdc.EndDoc()
+    hdc.DeleteDC()
+    return {"backend": "driver-gdi", "printer": nama, "w": w, "h": h}
+
+
+def _spool_windows(data, printer, datatype):
     if platform.system() == "Windows":
         try:
             import win32print  # type: ignore
@@ -148,21 +207,23 @@ def kirim_spool(data, printer):
             raise RuntimeError("nama printer Kosong (isilah atau pasang default printer)")
         h = win32print.OpenPrinter(nama)
         try:
-            job = win32print.StartDocPrinter(h, 1, ("CetakLabel", None, "RAW"))
+            jenis = datatype or "RAW"  # datatype None+PNG -> driver GDI render (JPEG/PNG)
+            job = win32print.StartDocPrinter(h, 1, ("CetakLabel", None, jenis))
             win32print.StartPagePrinter(h)
             win32print.WritePrinter(h, data)
             win32print.EndPagePrinter(h)
             win32print.EndDocPrinter(h)
         finally:
             win32print.ClosePrinter(h)
-        return {"backend": "spooler-raw", "printer": nama, "job_id": str(job)}
+        return {"backend": "spooler" + ("-raw" if datatype else "-driver"), "printer": nama, "job_id": str(job)}
     # CUPS
     if not printer:
         raise RuntimeError("nama printer Kosong")
     nama = printer.split()[0]
     if not __import__("shutil").which("lp"):
         raise RuntimeError("perintah 'lp' tidak ditemukan (cups-client belum terpasang)")
-    p = subprocess.run(["lp", "-d", nama, "-o", "raw"], input=data, capture_output=True, timeout=60)
+    opsi = ["lp", "-d", nama] + (["-o", "raw"] if datatype else [])
+    p = subprocess.run(opsi, input=data, capture_output=True, timeout=60)
     if p.returncode != 0:
         raise RuntimeError("lp gagal: %s" % (p.stderr.decode("utf-8", "ignore")[:300] or p.returncode))
     return {"backend": "cups-raw", "printer": nama}
@@ -257,9 +318,22 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(n).decode("utf-8"))
             mode = (req.get("mode") or "spool").lower()
             data = bytes_dari_b64(req.get("data_b64"))
+            # mode "gambar" = PNG -> jangan diterjemah; kirim ke driver lewat GDI.
+            if mode == "gambar":
+                pass
+            elif TERJEMAH_ZPL and data.lstrip()[:4].upper() != b"^XA":
+                try:
+                    z = tspl_ke_zpl(data)
+                    if z != data:
+                        data = z
+                        req["_translate"] = "tspl->zpl"
+                except Exception as e:
+                    log("translate ZPL gagal (%s) — kirim mentah" % e)
             jid = uuid.uuid4().hex[:10]
             if mode == "spool":
                 detail = kirim_spool(data, req.get("printer"))
+            elif mode == "gambar":
+                detail = kirim_gambar(data, req.get("printer"), req.get("w_mm"), req.get("h_mm"))
             elif mode == "tcp":
                 detail = kirim_tcp(data, req.get("host"), req.get("port") or 9100)
             elif mode == "file":
@@ -267,6 +341,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self._json(400, {"ok": False, "error": "mode tidak dikenal: %s" % mode})
             job = {"job_id": jid, "mode": mode, "byte": len(data), "waktu": time.strftime("%Y-%m-%d %H:%M:%S"), "detail": detail}
+            if req.get("_translate"):
+                job["translate"] = req.get("_translate")
             with JOB_LOCK:
                 JOBS[jid] = job
                 for k in list(JOBS.keys())[:-20]:
@@ -335,17 +411,18 @@ def selftest():
     except Exception as e:
         print("4) tcp ke port tertutup: OK (error rapi: %s)" % str(e)[:60])
 
-    print("\n%s" % ("SELFTEST LULUS ✅" if ok else "SELFTEST GAGAL ❌"))
+    print("\n%s" % ("SELFTEST LULUS [OK]" if ok else "SELFTEST GAGAL [FAIL]"))
     return 0 if ok else 1
 
 
 # ---------------------------------------------------------------- main
 def main():
-    global ALLOW_REMOTE
+    global ALLOW_REMOTE, TERJEMAH_ZPL
     ap = argparse.ArgumentParser(description="Jembatan cetak CetakLabel")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--allow-remote", action="store_true", help="terima koneksi device lain (butuh --host 0.0.0.0)")
+    ap.add_argument("--zpl", action="store_true", help="terjemahkan TSPL->ZPL sebelum kirim (printer mode ZPL)")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
 
@@ -353,11 +430,15 @@ def main():
         return selftest()
 
     ALLOW_REMOTE = args.allow_remote
+    TERJEMAH_ZPL = args.zpl
+    if TERJEMAH_ZPL and tspl_ke_zpl is None:
+        print("PERINGATAN: zpl.py tak termuat — mode --zpl nonaktif (kirim mentah)")
+        TERJEMAH_ZPL = False
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
-    log("CetakLabel Bridge v%s siap di http://%s:%d  (os=%s)" % (VERSI, args.host, args.port, platform.system()))
+    log("CetakLabel Bridge v%s siap di http://%s:%d  (os=%s%s)" % (VERSI, args.host, args.port, platform.system(), ", translate TSPL->ZPL" if TERJEMAH_ZPL else ""))
     log("Jalur: POST /print {mode: spool|tcp|file, data_b64}   ·   GET /status")
     if platform.system() == "Windows":
-        ada = bool(__import__("importlib").util.find_spec("win32print"))
+        ada = bool(importlib.util.find_spec("win32print"))
         log("pywin32 %s" % ("tersedia" if ada else "BELUM ada — spooler Windows butuh: pip install pywin32"))
     else:
         log("CUPS: %s" % ("siap (lp)" if __import__("shutil").which("lp") else "belum terpasang (cups-client)"))

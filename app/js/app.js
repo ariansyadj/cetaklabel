@@ -578,6 +578,7 @@
   var cekBridgeSudah = false;
   var PETUNJUK = {
     'unduh': 'Unduh .prn — kirim ke printer memakai tool vendor, tool raw, atau lewat jembatan (di bawah).',
+    'gambar': 'Jembatan mencetak lewat driver Windows (PIL+GDI) — hasil layout sama dengan pratinjau/dialog cetak. Pilih nama printer yang sama.',
     'bridge-spool': 'Butuh <b>bridge.py</b> di PC: <code>python3 bridge/bridge.py</code> — Windows juga perlu <code>pip install pywin32</code>. Mengirim lewat driver printer (datatype RAW).',
     'bridge-tcp': 'Butuh bridge.py. Printer harus di jaringan yang sama — isi IP printer TR110 (port 9100).',
     'usb': 'WebUSB — hanya Chrome/Edge desktop. Di Windows sering diblok driver vendor → pakai Jembatan USB saja.',
@@ -586,7 +587,7 @@
   function updateOpsiJalur() {
     var j = $('jalurCetak') ? $('jalurCetak').value : 'unduh';
     var spool = $('opsiSpool'), tcp = $('opsiTcp'), pet = $('bridgePetunjuk');
-    if (spool) spool.style.display = (j === 'bridge-spool') ? '' : 'none';
+    if (spool) spool.style.display = (j === 'bridge-spool' || j === 'gambar') ? '' : 'none';
     if (tcp) tcp.style.display = (j === 'bridge-tcp') ? '' : 'none';
     if (pet) pet.innerHTML = PETUNJUK[j] || '';
   }
@@ -869,7 +870,10 @@ A.modalPratinjau = function () {
     $('btTesCetak').addEventListener('click', function () { CL.cetak.cetakLive(false); });
     $('btCetakSemua').addEventListener('click', function () { CL.cetak.cetakLive(true); });
     $('btStopCetak').addEventListener('click', function () { CL.cetak.hentikan(); });
-    $('jalurCetak').addEventListener('change', updateOpsiJalur);
+    $('jalurCetak').addEventListener('change', function () { updateOpsiJalur(); CL.cetak.simpanJalur(); });
+    ['printerNama', 'tcpHost', 'tcpPort'].forEach(function (id) {
+      if ($(id)) $(id).addEventListener('change', function () { CL.cetak.simpanJalur(); });
+    });
     $('btSimpanBasis').addEventListener('click', function () {
       var v = ($('bridgeBasis').value || '').trim() || 'http://127.0.0.1:8790';
       try { localStorage.setItem('cetaklabel.bridge.v1', v); } catch (e) { }
@@ -969,6 +973,7 @@ A.modalPratinjau = function () {
     renderPresetSelect();
     renderSemua();
     try { $('bridgeBasis').value = localStorage.getItem('cetaklabel.bridge.v1') || 'http://127.0.0.1:8790'; } catch (e) { }
+    try { CL.cetak.pulihkanJalur(); } catch (e) { }
     updateOpsiJalur();
     pindahTab('desain');
     CL.kanvas.fit(); // langsung, jangan tunggu rAF (rAF bisa beku di tab background)

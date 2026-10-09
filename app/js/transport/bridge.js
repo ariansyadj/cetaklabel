@@ -25,9 +25,9 @@
   B.cekPaket = function (paket) {
     var e = [];
     var p = paket || {};
-    if (['spool', 'tcp', 'file'].indexOf(p.mode) === -1) e.push('mode tidak dikenal');
+    if (['spool', 'tcp', 'file', 'gambar'].indexOf(p.mode) === -1) e.push('mode tidak dikenal');
     if (p.mode === 'tcp' && !(p.host || '').trim()) e.push('IP printer kosong');
-    if (p.mode === 'spool' && !(p.printer || '').trim()) e.push('nama printer kosong');
+    if ((p.mode === 'spool' || p.mode === 'gambar') && !(p.printer || '').trim()) e.push('nama printer kosong');
     if (!p.data_b64) e.push('data_b64 kosong');
     return e;
   };

@@ -122,11 +122,21 @@
   G.pramuatGambar = function (src, cb) {
     if (!src) { cb && cb(); return; }
     if (G._imgCache[src]) { cb && cb(); return; }
+    // Daftarkan penunggu — pemanggil ke-2 saat load berjalan WAJIB tetap dipanggil,
+    // kalau tidak Promise.all di siapkanGambar gantung selamanya (klik cetak diam).
+    var kunci = '__tunggu_' + src;
+    G._imgCache[kunci] = G._imgCache[kunci] || [];
+    if (cb) G._imgCache[kunci].push(cb);
     if (G._imgCache['__load_' + src]) { return; }
     G._imgCache['__load_' + src] = true;
+    var selesai = function () {
+      var daftar = G._imgCache[kunci] || [];
+      delete G._imgCache[kunci];
+      daftar.forEach(function (f) { try { f(); } catch (e) { } });
+    };
     var im = new Image();
-    im.onload = function () { G._imgCache[src] = im; cb && cb(); };
-    im.onerror = function () { cb && cb(); };
+    im.onload = function () { G._imgCache[src] = im; selesai(); };
+    im.onerror = function () { selesai(); };
     im.src = src;
   };
 
@@ -293,6 +303,66 @@
   G.hitungModulQR = function (teks, ecc) {
     try { var q = qrcode(0, ecc || 'M'); q.addData(String(teks)); q.make(); return q.getModuleCount(); }
     catch (e) { return 0; }
+  };
+
+  /*
+    keCanvasBaris(tpl, daftarCtx, lebarMm) -> Promise<canvas> satu BARIS KERTAS
+    (lebar media, tinggi = label) berisi beberapa label berdampingan (kolom).
+    daftarCtx = [{baris,no,serial,tanggal}, ...] sepanjang jumlah kolom.
+    Dipakai jalur cetak via driver supaya roll multi-kolom tidak boros.
+  */
+  G.keCanvasBaris = function (tpl, daftarCtx, lebarMm) {
+    var dpm = U().dpm(tpl.label.dpi);
+    return G.pramuatSemua(tpl).then(function () {
+      var L = tpl.label;
+      var wmm = Number(lebarMm) || L.mediaWmm || L.wmm;
+      var W = U().mm2dots(wmm, L.dpi), H = U().mm2dots(L.hmm, L.dpi);
+      var c = kanvasBaru(W, H), ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      var pitch = Number(L.wmm) + (Number(L.gapXmm) || 0);
+      daftarCtx.forEach(function (cd, k) {
+        var xoff = U().mm2dots((Number(L.x0mm) || 0) + k * pitch, L.dpi);
+        var sub = G._labelKeCtx(tpl, cd || {}, xoff);
+        ctx.drawImage(sub, 0, 0);
+      });
+      return c;
+    });
+  };
+
+  // Render satu label pada canvas transparan full-media, elemen digeser xoff dots.
+  G._labelKeCtx = function (tpl, cd, xoff) {
+    var L = tpl.label;
+    var W = U().mm2dots(L.mediaWmm || L.wmm, L.dpi), H = U().mm2dots(L.hmm, L.dpi);
+    var c = kanvasBaru(W, H), ctx = c.getContext('2d');
+    tpl.elements.forEach(function (el) {
+      var x = U().mm2dots(el.xmm, L.dpi) + (xoff || 0), y = U().mm2dots(el.ymm, L.dpi);
+      try {
+        if (el.tipe === 'text' || el.tipe === 'serial' || el.tipe === 'tanggal') {
+          var teks = CL.nilai.nilaiElemen(el, cd.baris, cd).teks;
+          var wDots = U().mm2dots(el.wmm || L.wmm, L.dpi);
+          var lines = G.barisTeks(el, teks, wDots);
+          var tinggi = Math.max(1, lines.length * U().teksTinggiDots(el.font || '2', +el.ymul || 1));
+          var sub = kanvasBaru(wDots, tinggi);
+          G.tulisBaris(sub.getContext('2d'), el, lines, wDots);
+          ctx.drawImage(sub, x, y);
+        } else if (el.tipe === 'barcode') {
+          ctx.drawImage(G.barcodeKeCanvas(el, CL.nilai.nilaiElemen(el, cd.baris, cd).teks, L.dpi), x, y);
+        } else if (el.tipe === 'qr') {
+          ctx.drawImage(G.qrKeCanvas(el, CL.nilai.nilaiElemen(el, cd.baris, cd).teks), x, y);
+        } else if (el.tipe === 'gambar') {
+          ctx.drawImage(G.gambarKeCanvas(el, L.dpi), x, y);
+        } else if (el.tipe === 'garis') {
+          ctx.fillStyle = '#000';
+          ctx.fillRect(x, y, Math.max(1, U().mm2dots(el.wmm, L.dpi)), Math.max(1, U().mm2dots(el.hmm, L.dpi)));
+        } else if (el.tipe === 'kotak') {
+          var ww = Math.max(1, U().mm2dots(el.wmm, L.dpi)), hh = Math.max(1, U().mm2dots(el.hmm, L.dpi));
+          var tb = Math.max(1, U().mm2dots(el.tebal || 1, L.dpi));
+          if (el.isi) { ctx.fillStyle = '#000'; ctx.fillRect(x, y, ww, hh); }
+          else { ctx.strokeStyle = '#000'; ctx.lineWidth = tb; ctx.strokeRect(x + tb / 2, y + tb / 2, ww - tb, hh - tb); }
+        }
+      } catch (e) { /* lewati elemen bermasalah */ }
+    });
+    return c;
   };
 
 })(typeof window !== 'undefined' ? window : this);

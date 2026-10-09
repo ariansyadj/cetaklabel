@@ -36,26 +36,10 @@
   }
 
   // ---------- ukuran efektif elemen (mm) ----------
-  K.lebarEfektifMm = function (el) {
-    var dariModel = el.tipe === 'qr' ? (el.sizemm || 6) : (el.wmm || 10);
-    var box = document.querySelector('#label .el[data-id="' + el.id + '"]');
-    if (box) {
-      var cv = box.querySelector('.isi canvas');
-      if (cv && cv.offsetWidth) return cv.offsetWidth / pxmm();
-      if (!cv && box.offsetWidth) return box.offsetWidth / pxmm();
-    }
-    return dariModel;
-  };
-  K.tinggiEfektifMm = function (el) {
-    var dariModel = el.hmm || 3;
-    var box = document.querySelector('#label .el[data-id="' + el.id + '"]');
-    if (box) {
-      var cv = box.querySelector('.isi canvas');
-      if (cv && cv.offsetHeight) return cv.offsetHeight / pxmm();
-      if (!cv && box.offsetHeight) return box.offsetHeight / pxmm();
-    }
-    return dariModel;
-  };
+  // Selalu dari MODEL, bukan dari DOM: DOM barcode diukur dari canvas (bisa lebih
+  // lebar dari slot) sehingga dulu membuat posisi/properti melenceng dari preview.
+  K.lebarEfektifMm = function (el) { return lebarElemenMm(el); };
+  K.tinggiEfektifMm = function (el) { return tinggiElemenMm(el); };
 
   // Lebar (mm) yang dibutuhkan agar teks muat tanpa wrap — untuk auto-lebar & peringatan.
   K.lebarTeksButuhMm = function (e, teks) {
@@ -228,6 +212,14 @@
 
   // Barcode tidak menyimpan ukuran di model -> kotak .el diukur dari kanvas hasil render,
   // supaya bisa diklik/tap (dulu 0×0 sehingga elemen tampak "terkunci").
+  // Ekspor untuk gambar.elemenDom: PENTING memakai lebar PERSIS model (mm) supaya
+  // koordinat elemen berikutnya tidak bergeser oleh barcode yang lebih lebar dari slot.
+  // Dulu `ukurBox` menulis box.style.width px lalu `lebarEfektifMm` membacanya sebagai
+  // mm (canvas.offsetWidth / pxmm), sehingga properti/atur-posisi memakai lebar barrel
+  // barcode — elemen tampak "bergeser" dibanding preview vs hasil cetak.
+  K.eksporLebarMm = lebarElemenMm;
+  K.eksporTinggiMm = tinggiElemenMm;
+
   function ukurBox(el, box) {
     if (el.tipe !== 'barcode') return;
     var cv = box.querySelector('.isi canvas');

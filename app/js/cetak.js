@@ -144,6 +144,32 @@
     return (v || (CL.transport && CL.transport.bridge.DASAR) || 'http://127.0.0.1:8790').replace(/\/$/, '');
   };
   C.jalurAktif = function () { var s = $('jalurCetak'); return s ? s.value : 'unduh'; };
+  C._defaultPrinter = null;
+  var KUNCI_JALUR = 'cetaklabel.jalur.v1';
+
+  // Pilihan jalur + printer + TCP disimpan — reload tidak boleh diam-diam
+  // balik ke 'unduh' / printer kosong (klik tes jadi unduh, bukan cetak).
+  C.simpanJalur = function () {
+    try {
+      localStorage.setItem(KUNCI_JALUR, JSON.stringify({
+        jalur: C.jalurAktif(),
+        printer: $('printerNama') ? $('printerNama').value : '',
+        host: $('tcpHost') ? $('tcpHost').value : '',
+        port: $('tcpPort') ? $('tcpPort').value : ''
+      }));
+    } catch (e) { }
+  };
+  C.pulihkanJalur = function () {
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(KUNCI_JALUR) || 'null'); } catch (e) { o = null; }
+    if (!o) return;
+    try {
+      if (o.jalur && $('jalurCetak')) $('jalurCetak').value = o.jalur;
+      if (o.printer !== undefined && $('printerNama')) $('printerNama').value = o.printer || '';
+      if (o.host !== undefined && $('tcpHost')) $('tcpHost').value = o.host || '';
+      if (o.port !== undefined && $('tcpPort')) $('tcpPort').value = o.port || '9100';
+    } catch (e) { }
+  };
   C.stopDiminta = function () { return _stop; };
   C.hentikan = function () {
     _stop = true;
@@ -183,6 +209,8 @@
         }
         var inp = $('printerNama');
         if (inp && !inp.value && st.default) inp.value = st.default;
+        C._defaultPrinter = st.default || null;
+        C.simpanJalur();
         var ket = '🟢 v' + st.versi + ' · ' + st.os + ' · ' + daftar.length + ' printer' + (st.bisa_spool ? '' : ' · spooler TIDAK aktif');
         if (info) info.textContent = ket;
         CL.app.logCetak('🔌 jembatan ' + dasar + ' → ' + ket);
@@ -201,13 +229,23 @@
     var host = $('tcpHost') ? $('tcpHost').value.trim() : '';
     var port = $('tcpPort') ? (parseInt($('tcpPort').value, 10) || 9100) : 9100;
     var printer = $('printerNama') ? $('printerNama').value.trim() : '';
-    if (jalur === 'bridge-spool' || jalur === 'bridge-tcp') {
-      var mode = jalur === 'bridge-spool' ? 'spool' : 'tcp';
-      C._abort = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      return CL.transport.bridge.cetak(C.dasarBridge(), {
+    if (!printer && C._defaultPrinter) printer = C._defaultPrinter;
+    if (jalur === 'bridge-spool' || jalur === 'bridge-tcp' || jalur === 'gambar') {
+      if ((jalur === 'bridge-spool' || jalur === 'gambar') && !printer) return Promise.reject(new Error('nama printer kosong — tekan 🔌 Cek jembatan dulu'));
+      var mode = jalur === 'bridge-spool' ? 'spool' : (jalur === 'gambar' ? 'gambar' : 'tcp');
+      var paket = {
         mode: mode, printer: printer, host: host, port: port,
-        data_b64: CL.transport.bridge.b64(teks)
-      }, { signal: C._abort ? C._abort.signal : undefined });
+        // mode gambar: `teks` SUDAH base64 (dari canvas.toDataURL) — jangan di-b64 lagi
+        // (b64() meng-encode UTF-8 -> merusak PNG: "cannot identify image file").
+        data_b64: (jalur === 'gambar') ? teks : CL.transport.bridge.b64(teks)
+      };
+      if (jalur === 'gambar') {
+        var L = S().tpl.label;
+        paket.w_mm = Number(L.wmm);
+        paket.h_mm = Number(L.hmm);
+      }
+      C._abort = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      return CL.transport.bridge.cetak(C.dasarBridge(), paket, { signal: C._abort ? C._abort.signal : undefined });
     }
     if (jalur === 'usb') {
       if (!CL.transport.usb.supported()) return Promise.reject(new Error('WebUSB tidak tersedia di browser ini'));
@@ -218,6 +256,20 @@
     return Promise.resolve({ backend: 'unduh' });
   };
 
+  // Kirim PNG (base64) ke jembatan lewat driver GDI, ukuran fisik lebarMm x tinggi label.
+  C.kirimGambar = function (b64png, lebarMm) {
+    var printer = $('printerNama') ? $('printerNama').value.trim() : '';
+    if (!printer && C._defaultPrinter) printer = C._defaultPrinter;
+    if (!printer) return Promise.reject(new Error('nama printer kosong — tekan 🔌 Cek jembatan dulu'));
+    var L = S().tpl.label;
+    C._abort = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    return CL.transport.bridge.cetak(C.dasarBridge(), {
+      mode: 'gambar', printer: printer,
+      w_mm: Number(lebarMm), h_mm: Number(L.hmm),
+      data_b64: b64png
+    }, { signal: C._abort ? C._abort.signal : undefined });
+  };
+
   C.cetakLive = function (semua) {
     var s = S();
     var baris = C.barisData();
@@ -226,6 +278,9 @@
     var input = semua ? baris : (baris.length ? [baris[0]] : [null]);
     C.progres(15, (semua ? 'Menyiapkan ' + baris.length + ' baris…' : 'Menyiapkan 1 label…') + ' · jalur=' + C.jalurAktif());
     C.siapkanGambar(s.tpl).then(function () {
+      // Jalur gambar: tiap stiker dirender ke PNG lalu dicetak lewat driver —
+      // layout ikut render kanvas (sama dgn pratinjau/dialog), bukan TSPL/ZPL.
+      if (C.jalurAktif() === 'gambar') return C._cetakGambarBatch(s.tpl, input);
       var j = CL.tspl.genJob(s.tpl, input, opsiUI());
       C.progres(55, j.jumlahLabel + ' label · ' + (j.teks.length / 1024).toFixed(1) + ' KB — mengirim…');
       return C.kirim(j.teks).then(function (info) {
@@ -239,6 +294,57 @@
       CL.app.logCetak('❌ cetak gagal: ' + pesan);
       CL.app.toast('Gagal: ' + pesan, 'err');
       C.selesaiProgres('Gagal: ' + pesan, false);
+    });
+  };
+
+  // Render per BARIS KERTAS (kolom berdampingan) lalu kirim PNG berurutan.
+  // Roll 3-line: 3 data per baris kertas (mode pack), bukan 1 per baris.
+  C._cetakGambarBatch = function (tpl, barisList) {
+    var o = opsiUI();
+    var kolom = Math.max(1, parseInt(tpl.label.kolom, 10) || 1);
+    var stiker = CL.tspl.daftarStiker(barisList, o);
+    var sn = o.serialMulai || 1;
+    function ctxDari(st) {
+      var c = { baris: st.baris, no: st.no, serial: sn, tanggal: o.tanggal };
+      sn += o.serialLangkah || 1;
+      return c;
+    }
+    // Susun baris kertas: pack = potong per `kolom`; sama = tiap stiker 1 baris
+    // (label sama diisi ke semua kolom).
+    var barisKertas = [];
+    if (o.modeBaris === 'sama') {
+      stiker.forEach(function (st) {
+        var satu = ctxDari(st);
+        var isi = [];
+        for (var k = 0; k < kolom; k++) isi.push(satu);
+        barisKertas.push(isi);
+      });
+    } else {
+      for (var i = 0; i < stiker.length; i += kolom) {
+        var grup = stiker.slice(i, i + kolom).map(ctxDari);
+        barisKertas.push(grup);
+      }
+    }
+    var total = barisKertas.length;
+    if (!total) { barisKertas = [[{ baris: null, no: 1, serial: 1, tanggal: o.tanggal }]]; total = 1; }
+    var mediaW = Number(tpl.label.mediaWmm) || (kolom * tpl.label.wmm + (kolom - 1) * (tpl.label.gapXmm || 0));
+    var idx = 0;
+    function kirimSatu() {
+      if (C.stopDiminta()) return Promise.reject(new Error('dibatalkan user'));
+      if (idx >= barisKertas.length) return Promise.resolve({ backend: 'driver-gdi' });
+      var grup = barisKertas[idx];
+      return CL.gambar.keCanvasBaris(tpl, grup, mediaW).then(function (c) {
+        var b64 = c.toDataURL('image/png').split(',')[1];
+        idx++;
+        C.progres(15 + (idx / total) * 80, 'Baris kertas ' + idx + '/' + total + ' — kirim…');
+        return C.kirimGambar(b64, mediaW);
+      }).then(function () { return kirimSatu(); });
+    }
+    return kirimSatu().then(function () {
+      var jmlLabel = 0; barisKertas.forEach(function (g) { jmlLabel += g.length; });
+      CL.app.logCetak('🖨 ' + jmlLabel + ' label · ' + barisKertas.length + ' baris kertas via driver (GDI)');
+      CL.app.toast('Terkirim via driver · ' + jmlLabel + ' label', 'ok');
+      C.selesaiProgres('Terkirim ✅ ' + new Date().toLocaleTimeString('id-ID') + ' (driver)', true);
     });
   };
 
