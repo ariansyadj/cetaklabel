@@ -50,6 +50,32 @@
     throw new Error('Tipe elemen tidak dikenal: ' + tipe);
   }
 
+  // Kartu tes cetak 60×40 mm — untuk kalibrasi skala, density, dan font.
+  function templateKartuTes(nama) {
+    var L = labelDefault();
+    L.wmm = 60; L.hmm = 40; L.kolom = 1; L.gapXmm = 0; L.mediaWmm = 60; L.density = 8; L.speed = 3;
+    var el = [];
+    var nom = function (n) { n.id = 'k' + (el.length + 1); return n; };
+    // garis ukur horizontal setiap 10 mm + label angka
+    for (var x = 0; x <= 50; x += 10) {
+      el.push(nom(Object.assign(elemenBaru('garis', x, 37), { wmm: 0.3, hmm: 3 })));
+      el.push(nom(Object.assign(elemenBaru('text', x, 33.5), { wmm: 6, hmm: 3, font: '0', align: 'left', konten: String(x), bind: '' })));
+    }
+    // crosshair di tengah
+    el.push(nom(Object.assign(elemenBaru('garis', 30, 0), { wmm: 40, hmm: 0.3 })));
+    el.push(nom(Object.assign(elemenBaru('garis', 0, 20), { wmm: 0.3, hmm: 40 })));
+    el.push(nom(Object.assign(elemenBaru('garis', 0, 0), { wmm: 0.8, hmm: 0.8 })));  // origin marker
+    // teks berbagai ukuran
+    ['0', '1', '2', '3'].forEach(function (f, i) {
+      el.push(nom(Object.assign(elemenBaru('text', 1, 1 + i * 5.5), { wmm: 30, hmm: 5, font: f, konten: 'Font ' + f + ' — 0123456789', bind: '' })));
+    });
+    // barcode + QR
+    el.push(nom(Object.assign(elemenBaru('barcode', 1, 24), { hmm: 8, sim: '128', narrow: 1, hri: true, konten: 'INX1033-6', bind: '' })));
+    el.push(nom(Object.assign(elemenBaru('barcode', 26, 24), { hmm: 8, sim: 'EAN13', narrow: 2, hri: true, konten: '400638133393', bind: '' })));
+    el.push(nom(Object.assign(elemenBaru('qr', 45, 24), { sizemm: 8, cell: 3, ecc: 'M', konten: 'TEST', bind: '' })));
+    return { v: VERSI, id: uid('tpl'), name: nama || 'Kartu Tes Cetak 60×40', label: L, elements: el, bindings: {} };
+  }
+
   // ---- template bawaan (preset iNOX: roll 33x19 3 line) ----
   function templateBaru(nama) {
     var t = { v: VERSI, id: uid('tpl'), name: nama || 'Label SKU iNOX 33×19 (3 line)', label: labelDefault(), elements: [], bindings: {} };
@@ -193,13 +219,14 @@
 
   var PRESETS = [
     { id: 'inox3319', nama: 'iNOX SKU 33×19 · 3 line (roll BP-DTS33193)', buat: function (n) { return templateBaru(n); } },
-    { id: 'umum4030', nama: 'Umum 40×30 · 1 line', buat: function (n) { return template40x30(n); } }
+    { id: 'umum4030', nama: 'Umum 40×30 · 1 line', buat: function (n) { return template40x30(n); } },
+    { id: 'kartutes', nama: 'Kartu Tes Cetak 60×40 (kalibrasi)', buat: function (n) { return templateKartuTes(n); } }
   ];
 
   return {
     VERSI: VERSI, TIPE_ELEMEN: TIPE_ELEMEN, SIM_BARKODE: SIM_BARKODE,
     uid: uid, labelDefault: labelDefault, elemenBaru: elemenBaru,
-    templateBaru: templateBaru, template40x30: template40x30,
+    templateBaru: templateBaru, template40x30: template40x30, templateKartuTes: templateKartuTes,
     salin: salin, migrasi: migrasi, dariJSON: dariJSON, keJSON: keJSON,
     cekTpl: cekTpl, cekKonten: cekKonten, eanCheckDigit: eanCheckDigit,
     terapkanTeksFix: terapkanTeksFix, PRESETS: PRESETS

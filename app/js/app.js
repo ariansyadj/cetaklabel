@@ -7,7 +7,7 @@
   var KUNCI_TPL = 'cetaklabel.templates.v1';
   var KUNCI_AKTIF = 'cetaklabel.aktif.v1';
 
-  var S = { tpl: null, pilihId: null, pxmm: 4, grid: true, snap: true, data: null, pilih: {}, undo: [], redo: [], sheets: null, pratinjauIdx: 0, cari: '', dataScroll: 0, rowH: 30, _start: -1, _scrollTick: false };
+  var S = { tpl: null, pilihId: null, pilihIds: [], pxmm: 4, grid: true, snap: true, data: null, pilih: {}, undo: [], redo: [], sheets: null, pratinjauIdx: 0, cari: '', dataScroll: 0, rowH: 30, _start: -1, _scrollTick: false };
   A.S = S;
 
   function $(id) { return document.getElementById(id); }
@@ -56,7 +56,7 @@
 
   function bukaTpl(tpl) {
     S.tpl = CL.model.migrasi(CL.model.salin(tpl));
-    S.pilihId = null; S.undo = []; S.redo = [];
+    S.pilihId = null; S.pilihIds = []; S.undo = []; S.redo = [];
     A.simpanSegera();
     renderSemua();
     CL.kanvas.fit();
@@ -629,7 +629,71 @@
     });
   };
 
-  A.modalPratinjau = function () {
+  // Simulator: parse TSPL → kanvas (hasil cetakan tanpa perlu printer)
+  A.modalSimulator = function () {
+    var baris = [];
+    try { baris = CL.cetak.barisData(); } catch (e) { baris = []; }
+    A.modal('🎞 Simulator — hasil perintah TSPL', function (b) {
+      var info = document.createElement('p');
+      info.className = 'muted kecil';
+      b.appendChild(info);
+      var gal = document.createElement('div');
+      gal.className = 'simGaleri';
+      b.appendChild(gal);
+      // kontrol zoom (render 1 dot = 1 px; layar zoom memperbesar)
+      var zoom = 2;
+      var zs = document.createElement('div');
+      zs.className = 'barisaksi kecil';
+      ['1×', '2×', '4×'].forEach(function (z) {
+        var btn = document.createElement('button');
+        btn.className = 'kecilbtn' + (z === '2×' ? ' utama2' : '');
+        btn.textContent = 'Zoom ' + z;
+        btn.addEventListener('click', function () {
+          zoom = parseInt(z, 10);
+          isiGaleri();
+        });
+        zs.appendChild(btn);
+      });
+      b.appendChild(zs);
+      var galIsi = document.createElement('div');
+      b.appendChild(galIsi);
+
+      var hasil = null;
+      function isiGaleri() {
+        if (!hasil) return;
+        galIsi.innerHTML = '';
+        hasil.kanvas.forEach(function (c) {
+          var bungkus = document.createElement('div');
+          bungkus.className = 'simItem';
+          c.style.width = (c.width / zoom) + 'px';
+          c.style.height = (c.height / zoom) + 'px';
+          bungkus.appendChild(c);
+          galIsi.appendChild(bungkus);
+        });
+        if (!hasil.kanvas.length) galIsi.innerHTML = '<p class="muted">Tidak ada perintah gambar (label kosong?).</p>';
+        hasil.peringatan.slice(0, 6).forEach(function (x) {
+          var d = document.createElement('div');
+          d.className = 'isu warning';
+          d.textContent = '• ' + x;
+          galIsi.appendChild(d);
+        });
+      }
+
+      CL.cetak.siapkanGambar(S.tpl).then(function () {
+        var masuk = baris.length ? baris : [null];
+        var o = {};
+        var sel = $('modeBaris');
+        if (sel) o.modeBaris = sel.value;
+        var j = CL.tspl.genJob(S.tpl, masuk, o);
+        hasil = CL.simulator.jalankan(j.teks, S.tpl.label.dpi, 24);
+        var h = hasil;
+        info.textContent = h.label + ' label pada job · media ' + h.header.wmm + '×' + h.header.hmm + ' mm · gap ' + h.header.gap + ' mm · density ' + h.header.density + ' · speed ' + h.header.speed;
+        isiGaleri();
+      });
+    });
+  };
+
+A.modalPratinjau = function () {
     var tpl = S.tpl;
     var cd = ctxData();
     A.modal('Pratinjau (≈1:1, dot)', function (b) {
@@ -696,6 +760,9 @@
     // alat posisi ke label + kunci elemen (tab Desain)
     document.querySelectorAll('#barAlih button[data-align]').forEach(function (b) {
       b.addEventListener('click', function () { CL.kanvas.aturPosisi(b.dataset.align, b.dataset.nama); });
+    });
+    document.querySelectorAll('#barAlih button[data-sebar]').forEach(function (b) {
+      b.addEventListener('click', function () { CL.kanvas.sebar(b.dataset.sebar); });
     });
     $('btKunci').addEventListener('click', function () { CL.kanvas.toggleKunci(); });
 
@@ -771,6 +838,7 @@
     // cetak page
     $('btUnduhPrn').addEventListener('click', CL.cetak.unduhPrn);
     $('btSalinTspl').addEventListener('click', CL.cetak.salinTspl);
+    $('btSimulator').addEventListener('click', function () { A.modalSimulator(); });
     $('btTesPrn').addEventListener('click', CL.cetak.unduhTes);
     $('btCetakDialog').addEventListener('click', CL.cetak.cetakDialog);
     ['modeBaris', 'serialMulai', 'serialLangkah', 'pakaiTanggal'].forEach(function (id) {

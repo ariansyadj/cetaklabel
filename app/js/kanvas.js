@@ -56,6 +56,38 @@
     return Math.ceil((lebar / dpm) * 2) / 2; // bulat 0,5 mm
   };
 
+  // ---------- sebar (distribusi) ----------
+  // Ratakan jarak antar elemen terpilih (sumbu X atau Y) agar spasi sama.
+  K.sebar = function (sumbu) {
+    var daftar = terpilihSemua();
+    if (daftar.length < 3) { CL.app.toast('Pilih minimal 3 elemen untuk disebar', 'err'); return; }
+    panggil('mulaiUbah');
+    var item = daftar.map(function (el) {
+      var w = K.lebarEfektifMm(el), h = K.tinggiEfektifMm(el);
+      return { el: el, w: w, h: h, x: el.xmm, y: el.ymm, x2: el.xmm + w, y2: el.ymm + h };
+    });
+    if (sumbu === 'x') {
+      item.sort(function (a, b) { return a.x - b.x; });
+      var totalLebar = item.reduce(function (s, it) { return s + it.w; }, 0);
+      var awal = item[0].x, akhir = item[item.length - 1].x2;
+      var ruang = Math.max(0, (akhir - awal) - totalLebar);
+      var jarak = ruang / (item.length - 1);
+      var kursor = awal;
+      item.forEach(function (it) { it.el.xmm = Math.round(kursor * 10) / 10; kursor += it.w + jarak; });
+    } else {
+      item.sort(function (a, b) { return a.y - b.y; });
+      var totalTinggi = item.reduce(function (s, it) { return s + it.h; }, 0);
+      var awalY = item[0].y, akhirY = item[item.length - 1].y2;
+      var ruangY = Math.max(0, (akhirY - awalY) - totalTinggi);
+      var jarakY = ruangY / (item.length - 1);
+      var kursorY = awalY;
+      item.forEach(function (it) { it.el.ymm = Math.round(kursorY * 10) / 10; kursorY += it.h + jarakY; });
+    }
+    K.render();
+    panggil('selesaiUbah');
+    CL.app.toast('Sebar ' + daftar.length + ' elemen sumbu ' + (sumbu === 'x' ? 'horizontal' : 'vertikal'), 'ok');
+  };
+
   // ---------- alat: atur posisi ke label ----------
   // Dipakai untuk elemen terpilih; kalau tidak ada pilihan → semua elemen (kecuali terkunci).
   K.aturPosisi = function (mode, nama) {
@@ -194,16 +226,44 @@
     }
   }
 
-  // ---------- seleksi ----------
-  K.pilih = function (id) {
-    if (S.pilihId === id) return;
-    S.pilihId = id;
-    document.querySelectorAll('#label .el').forEach(function (n) {
-      n.classList.toggle('aktif', n.dataset.id === id);
-    });
+  // ---------- seleksi (satu / banyak) ----------
+  // S.pilihId = fokus (panel properti); S.pilihIds = daftar (untuk rata/distribusi).
+  function terpilihSemua() {
+    if (!S.pilihIds || !S.pilihIds.length) return K.ambil() ? [K.ambil()] : [];
+    return S.pilihIds.map(function (id) {
+      return S.tpl.elements.find(function (e) { return e.id === id; });
+    }).filter(function (e) { return e && !e.kunci; });
+  }
+  K.terpilihSemua = terpilihSemua;
+
+  K.pilih = function (id, tambah) {
+    if (!S.pilihIds) S.pilihIds = [];
+    var i = S.pilihIds.indexOf(id);
+    if (tambah) {
+      if (i === -1) S.pilihIds.push(id); else S.pilihIds.splice(i, 1);
+      S.pilihId = S.pilihIds[S.pilihIds.length - 1] || null;
+    } else {
+      S.pilihIds = id ? [id] : [];
+      S.pilihId = id || null;
+    }
+    perbaruiSorotan();
     K.renderDaftar();
     panggil('pilihBerubah');
   };
+
+  function perbaruiSorotan() {
+    var ids = S.pilihIds || [];
+    document.querySelectorAll('#label .el').forEach(function (n) {
+      n.classList.toggle('aktif', ids.indexOf(n.dataset.id) !== -1);
+    });
+    var b = $('btKunci');
+    if (b) {
+      var el = K.ambil();
+      b.textContent = (el && el.kunci) ? '🔓 Buka kunci' : '🔒 Kunci elemen';
+      b.classList.toggle('kunciAktif', !!(el && el.kunci));
+    }
+  }
+  K.perbaruiSorotan = perbaruiSorotan;
 
   K.pilihBerikut = function (arah) {
     var ids = S.tpl.elements.map(function (e) { return e.id; });
@@ -227,8 +287,37 @@
       ev.preventDefault();
       var el = S.tpl.elements.find(function (e) { return e.id === box.dataset.id; });
       if (!el) return;
-      K.pilih(el.id);
+      var multi = ev.shiftKey || ev.metaKey || ev.ctrlKey;
+      var sudahDipilih = (S.pilihIds || []).indexOf(el.id) !== -1;
+      // Elemen yang sudah jadi bagian multi-seleksi → pertahankan seleksi (biar bisa digeser bareng).
+      if (!multi && sudahDipilih && (S.pilihIds || []).length > 1) {
+        // jangan collapse
+      } else {
+        K.pilih(el.id, multi);
+      }
       if (el.kunci) { K.status(ev); return; }   // terkunci: boleh pilih, tidak boleh digeser
+      if ((S.pilihIds || []).length > 1) {
+        // geser SEMUA elemen terpilih bersama-sama
+        var awal = terpilihSemua().map(function (e) { return { e: e, x: e.xmm, y: e.ymm }; });
+        var x0 = ev.clientX, y0 = ev.clientY, sudahGeser = false;
+        var geserBanyak = function (mev) {
+          var ddx = (mev.clientX - x0) / pxmm(), ddy = (mev.clientY - y0) / pxmm();
+          if (Math.abs(ddx) > 0.3 || Math.abs(ddy) > 0.3) sudahGeser = true;
+          awal.forEach(function (a) {
+            a.e.xmm = Math.max(0, snap(a.x + ddx));
+            a.e.ymm = Math.max(0, snap(a.y + ddy));
+          });
+          K.render();
+        };
+        var lepasBanyak = function () {
+          window.removeEventListener('pointermove', geserBanyak);
+          window.removeEventListener('pointerup', lepasBanyak);
+          if (sudahGeser) panggil('selesaiUbah');
+        };
+        window.addEventListener('pointermove', geserBanyak);
+        window.addEventListener('pointerup', lepasBanyak);
+        return;
+      }
       var corner = ev.target.dataset && ev.target.dataset.corner;
       panggil('mulaiUbah');
       drag = {
@@ -285,6 +374,25 @@
     // hapus seleksi saat klik area kosong label
     L.addEventListener('pointerdown', function (ev) {
       if (ev.target === L) K.pilih(null);
+    });
+
+    // Escape: lepas multi-seleksi
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && S && (S.pilihIds || []).length > 1) { K.pilih(null); }
+    });
+
+    // Ctrl/Cmd+A: pilih semua elemen (yang tidak terkunci)
+    document.addEventListener('keydown', function (e) {
+      if (!(e.ctrlKey || e.metaKey) || (e.key !== 'a' && e.key !== 'A')) return;
+      var tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') return;
+      e.preventDefault();
+      if (!S || !S.tpl) return;
+      S.pilihIds = S.tpl.elements.filter(function (el) { return !el.kunci; }).map(function (el) { return el.id; });
+      S.pilihId = S.pilihIds[0] || null;
+      perbaruiSorotan();
+      K.renderDaftar();
+      panggil('pilihBerubah');
     });
   }
 

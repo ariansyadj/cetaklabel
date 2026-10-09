@@ -62,7 +62,12 @@ var saran = m.terapkanTeksFix(null, 'abc', [{ teksFix: 'ABC' }]);
 t.eq(saran, 'ABC', 'terapkanTeksFix');
 
 // presets
-t.eq(m.PRESETS.length, 2, '2 preset');
+t.eq(m.PRESETS.length, 3, '3 preset (SKU 33x19, umum 40x30, kartu tes)');
+t.ok(!!m.templateKartuTes('K'), 'kartu tes dibuat');
+var kt = m.templateKartuTes('K');
+t.eq(kt.label.wmm, 60, 'kartu tes 60mm');
+t.ok(kt.elements.length > 15, 'kartu tes punya banyak elemen (' + kt.elements.length + ')');
+t.ok(m.cekTpl(kt).filter(function (x) { return x.level === 'error'; }).length === 0, 'kartu tes bebas error validasi');
 t.eq(m.PRESETS[0].buat('N').name, 'N', 'preset pakai nama');
 
 t.selesai('model.test');

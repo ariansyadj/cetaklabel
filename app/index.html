@@ -54,8 +54,11 @@
     <button data-align="tengahV" data-nama="tengah V">⇕ Tengah V</button>
     <button data-align="bawah" data-nama="bawah">⇩ Bawah</button>
     <span class="sep"></span>
+    <button data-sebar="x" title="Ratakan jarak horizontal antar elemen terpilih (minimal 3)">↔ Sebar H</button>
+    <button data-sebar="y" title="Ratakan jarak vertikal antar elemen terpilih (minimal 3)">↕ Sebar V</button>
+    <span class="sep"></span>
     <button id="btKunci" title="Kunci elemen agar tidak tergeser atau terhapus tidak sengaja">🔒 Kunci elemen</button>
-    <span class="muted kecil">· tanpa elemen terpilih: berlaku ke semua elemen</span>
+    <span class="muted kecil">· shift+klik = pilih banyak · Ctrl+A = semua</span>
   </div>
   <div class="desain-grid">
     <aside id="palet">
@@ -137,6 +140,7 @@
       <div class="barisaksi">
         <button id="btUnduhPrn" class="utama">⬇ Unduh .prn (semua baris terpilih)</button>
         <button id="btSalinTspl" class="kecilbtn">📋 Salin TSPL</button>
+        <button id="btSimulator" class="kecilbtn">🎞 Simulator (lihat hasil Cetak)</button>
       </div>
       <div class="barisaksi">
         <button id="btTesPrn" class="kecilbtn">⬇ Unduh tes 1 label</button>
@@ -259,6 +263,8 @@
 <script src="js/gambar.js"></script>
 <script src="js/kanvas.js"></script>
 <script src="js/properti.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/simulator.js"></script>
 <script src="js/data.js"></script>
 <script src="js/transport/bridge.js"></script>
 <script src="js/transport/usb.js"></script>

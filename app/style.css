@@ -135,6 +135,9 @@ table.dt tr.barisAktif td { background: #f0f7ff; }
 #modalBody pre.tspl { font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 10px; overflow: auto; max-height: 55vh; white-space: pre; }
 #modalBody .pratinjauWrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .pvLabel { background: #fff; box-shadow: 0 1px 8px rgba(15,23,42,.3); image-rendering: pixelated; }
+.simGaleri { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin-top: 8px; }
+.simItem { border: 1px solid var(--abu2); border-radius: 6px; padding: 3px; background: #f8fafc; }
+.simItem canvas { display: block; image-rendering: pixelated; }
 
 /* toast */
 #toastWrap { position: fixed; bottom: 14px; right: 14px; z-index: 200; display: flex; flex-direction: column; gap: 8px; }

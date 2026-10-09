@@ -15,7 +15,13 @@ Inspirasi alur kerja DLabel; 100% offline, tanpa akun, data tersimpan lokal.
 | Validasi | ✅ checksum EAN13/UPC, ITF, Code39, kolom kosong, elemen keluar batas |
 | Unit test | ✅ 104 assertion (node) · mutation check dilakukan |
 | **Cetak langsung USB/LAN** | ✅ M2 — 5 jalur: unduh .prn · jembatan USB (spooler RAW) · jembatan LAN (TCP 9100) · WebUSB · dialog browser |
-| Simulator visual penuh + poles | ⏳ M3 |
+| Simulator visual penuh + poles | ✅ M3 — simulator TSPL→gambar (zoom 1×/2×/4×), multi-seleksi + sebar H/V, kartu tes cetak, bundel 1 file |
+
+## M3 — alat tambahan
+
+- **🎞 Simulator** (tab Cetak): mengubah perintah TSPL jadi gambar — lihat hasil cetakan **tanpa printer** (zoom 1×/2×/4×,giriklik).
+- **Multi-seleksi**: `shift+klik` untuk pilih banyak, `Ctrl+A` semua, `Escape` lepas; drag salah satu → semuanya ikut. `↔ Sebar H` / `↕ Sebar V` meratakan jarak (minimal 3 elemen).
+- **Kartu tes cetak** (Template → preset "Kartu Tes Cetak 60×40"): garis ukur, crosshair, font 0–3, barcode, QR — untuk kalibrasi.
 
 ## Cara pakai
 
@@ -54,3 +60,11 @@ tests/           unit test node (jalankan: sh tests/jalan-semua.sh)
 - Angka DPI: 203 dpi = **8 dot/mm** (nominal 203,2) — jangan pakai `dpi/25.4` mentah.
 - Build `app/` ini sudah diuji penuh di browser (9 Okt 2026). Kalau mengubah `js/`, uji ulang dengan **folder salinan baru** untuk hindari cache `minis://` yang bisa menahan versi lama.
 - Font di pratinjau ≈ aproksimasi (font printer = bitmap titik tetap). Selalu verifikasi lewat tes cetak fisik.
+
+## Membuat bundel 1 file
+
+```sh
+cd app && python3 bundle.py        # -> CetakLabel-satu-file.html (sekitar 1,2 MB)
+```
+
+Semua CSS/JS/lib di-inline → bisa dibuka langsung dari `file://`, dikirim ke HP/komputer lain tanpa perlu folder.
