@@ -17,6 +17,7 @@ import Excel/CSV (mail-merge), printer **Blueprint TR110/TD110** (TSPL).
   - Contoh hasil nyata: `contoh-batch-4-bar.prn` (4 label · 2 baris kertas, verified)
 - [ ] **M2** — cetak langsung: jembatan lokal (Windows spooler RAW / LAN TCP:9100) + WebUSB
 - [ ] **M3** — simulator visual, poles, bundel 1 file
+- [x] **GitHub** — repo private `github.com/ariansyadj/cetaklabel` · branch `main` · app di `app/`
 
 ## Cara buka
 
