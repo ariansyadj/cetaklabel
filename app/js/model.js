@@ -28,7 +28,7 @@
   function elemenBaru(tipe, xmm, ymm) {
     var x = (xmm === undefined) ? 1.5 : xmm;
     var y = (ymm === undefined) ? 1.5 : ymm;
-    var dasar = { id: uid('e'), tipe: tipe, xmm: x, ymm: y };
+    var dasar = { id: uid('e'), tipe: tipe, xmm: x, ymm: y, kunci: false };
     switch (tipe) {
       case 'text':
         return Object.assign(dasar, { wmm: 20, hmm: 3, rot: 0, font: '2', xmul: 1, ymul: 1, align: 'left', konten: 'Teks', bind: '', prefix: '', suffix: '', wrap: false });

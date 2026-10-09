@@ -24,6 +24,63 @@
     return Math.round(v * 2) / 2; // 0.5 mm
   }
 
+  // ---------- ukuran efektif elemen (mm) ----------
+  K.lebarEfektifMm = function (el) {
+    if (el.tipe === 'qr') return el.sizemm || 6;
+    if (el.tipe === 'barcode') {
+      var box = document.querySelector('#label .el[data-id="' + el.id + '"]');
+      if (box && box.offsetWidth) return box.offsetWidth / pxmm();
+      return 10;
+    }
+    return el.wmm || 10;
+  };
+  K.tinggiEfektifMm = function (el) {
+    if (el.tipe === 'barcode') {
+      var box = document.querySelector('#label .el[data-id="' + el.id + '"]');
+      if (box && box.offsetHeight) return box.offsetHeight / pxmm();
+      return 6;
+    }
+    return el.hmm || 3;
+  };
+
+  // ---------- alat: atur posisi ke label ----------
+  // Dipakai untuk elemen terpilih; kalau tidak ada pilihan → semua elemen (kecuali terkunci).
+  K.aturPosisi = function (mode, nama) {
+    if (!S || !S.tpl) return;
+    var terpilih = K.ambil();
+    var daftar = terpilih ? [terpilih] : S.tpl.elements.filter(function (e) { return !e.kunci; });
+    if (!daftar.length) { CL.app.toast('Pilih elemen lebih dulu', 'err'); return; }
+    panggil('mulaiUbah');
+    var L = S.tpl.label;
+    daftar.forEach(function (el) {
+      var w = K.lebarEfektifMm(el), h = K.tinggiEfektifMm(el);
+      var x = el.xmm, y = el.ymm;
+      if (mode === 'kiri') x = 0;
+      else if (mode === 'tengah') x = Math.max(0, (L.wmm - w) / 2);
+      else if (mode === 'kanan') x = Math.max(0, L.wmm - w);
+      else if (mode === 'atas') y = 0;
+      else if (mode === 'tengahV') y = Math.max(0, (L.hmm - h) / 2);
+      else if (mode === 'bawah') y = Math.max(0, L.hmm - h);
+      el.xmm = Math.round(x * 10) / 10;
+      el.ymm = Math.round(y * 10) / 10;
+    });
+    K.render();
+    panggil('selesaiUbah');
+    CL.app.toast((terpilih ? 'Elemen dipindah: ' : daftar.length + ' elemen dirata: ') + nama, 'ok');
+  };
+
+  // ---------- kunci / buka kunci elemen ----------
+  K.toggleKunci = function () {
+    var el = K.ambil();
+    if (!el) { CL.app.toast('Pilih elemen lebih dulu', 'err'); return; }
+    panggil('mulaiUbah');
+    el.kunci = !el.kunci;
+    K.render();
+    CL.properti.render();
+    panggil('selesaiUbah');
+    CL.app.toast(el.kunci ? '🔒 Elemen dikunci (tidak bisa digeser)' : '🔓 Kunci dibuka');
+  };
+
   // ---------- render penuh ----------
   K.render = function () {
     var L = $('label');
@@ -51,7 +108,7 @@
   function bikinBox(el) {
     var z = pxmm(), tpl = S.tpl;
     var box = document.createElement('div');
-    box.className = 'el' + (el.id === S.pilihId ? ' aktif' : '');
+    box.className = 'el' + (el.id === S.pilihId ? ' aktif' : '') + (el.kunci ? ' kunci' : '');
     box.dataset.id = el.id;
     box.style.left = (el.xmm * z) + 'px';
     box.style.top = (el.ymm * z) + 'px';
@@ -81,14 +138,21 @@
       warn.title = 'Belum di-bind ke kolom data — isinya tetap teks desain';
       box.appendChild(warn);
     }
-    // handle resize
-    if (TIPE_BISA_RESIZE[el.tipe]) {
+    // handle resize (elemen terkunci tidak punya handle)
+    if (TIPE_BISA_RESIZE[el.tipe] && !el.kunci) {
       ['tl', 'tr', 'bl', 'br'].forEach(function (c) {
         var h = document.createElement('div');
         h.className = 'handle ' + c;
         h.dataset.corner = c;
         box.appendChild(h);
       });
+    }
+    if (el.kunci) {
+      var lk = document.createElement('div');
+      lk.className = 'lockMark';
+      lk.textContent = '🔒';
+      lk.title = 'Terkunci — buka kunci untuk menggeser';
+      box.appendChild(lk);
     }
     return box;
   }
@@ -151,6 +215,7 @@
       var el = S.tpl.elements.find(function (e) { return e.id === box.dataset.id; });
       if (!el) return;
       K.pilih(el.id);
+      if (el.kunci) { K.status(ev); return; }   // terkunci: boleh pilih, tidak boleh digeser
       var corner = ev.target.dataset && ev.target.dataset.corner;
       panggil('mulaiUbah');
       drag = {
@@ -230,9 +295,9 @@
       var el = arr[i];
       (function (el, idx) {
         var chip = document.createElement('span');
-        chip.className = 'chip' + (el.id === S.pilihId ? ' aktif' : '');
+        chip.className = 'chip' + (el.id === S.pilihId ? ' aktif' : '') + (el.kunci ? ' terkunci' : '');
         var isi = (el.bind ? '{' + el.bind + '}' : (el.konten || el.tipe));
-        chip.textContent = NAMA_TIPE[el.tipe] + ' · ' + String(isi).slice(0, 14);
+        chip.textContent = (el.kunci ? '🔒 ' : '') + NAMA_TIPE[el.tipe] + ' · ' + String(isi).slice(0, 14);
         chip.title = 'Klik untuk pilih';
         chip.addEventListener('click', function () { K.pilih(el.id); });
         var naik = document.createElement('button');
@@ -271,7 +336,7 @@
     var info = 'Label ' + S.tpl.label.wmm + '×' + S.tpl.label.hmm + ' mm · ' + (z / (96 / 25.4) * 100).toFixed(0) + '%';
     if (el) {
       info = 'x ' + fmt(el.xmm) + ' · y ' + fmt(el.ymm) + ' mm' + (el.wmm ? ' · w ' + fmt(el.wmm) + ' mm' : '') +
-        (el.hmm ? ' · h ' + fmt(el.hmm) + ' mm' : '') + ' | ' + NAMA_TIPE[el.tipe] + ' | ' + info;
+        (el.hmm ? ' · h ' + fmt(el.hmm) + ' mm' : '') + ' | ' + (el.kunci ? '🔒 ' : '') + NAMA_TIPE[el.tipe] + ' | ' + info;
     }
     s.textContent = info;
     $('zoomLabel') && ($('zoomLabel').textContent = (z / (96 / 25.4) * 100).toFixed(0) + '%');
@@ -338,6 +403,7 @@
   K.nudge = function (dxMM, dyMM) {
     var el = K.ambil();
     if (!el) return;
+    if (el.kunci) { CL.app.toast('🔒 Elemen terkunci — buka dulu kuncinya'); return; }
     panggil('mulaiUbah');
     el.xmm = Math.max(0, Math.round((el.xmm + dxMM) * 100) / 100);
     el.ymm = Math.max(0, Math.round((el.ymm + dyMM) * 100) / 100);

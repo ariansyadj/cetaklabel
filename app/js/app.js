@@ -693,6 +693,12 @@
       });
     });
     $('btSimpan').addEventListener('click', function () { A.simpanSegera(); A.toast('Tersimpan', 'ok'); });
+    // alat posisi ke label + kunci elemen (tab Desain)
+    document.querySelectorAll('#barAlih button[data-align]').forEach(function (b) {
+      b.addEventListener('click', function () { CL.kanvas.aturPosisi(b.dataset.align, b.dataset.nama); });
+    });
+    $('btKunci').addEventListener('click', function () { CL.kanvas.toggleKunci(); });
+
     $('btModalTutup').addEventListener('click', A.tutupModal);
     $('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') A.tutupModal(); });
 
@@ -771,7 +777,16 @@
       $(id).addEventListener('change', function () { renderCetak(); });
     });
 
-    // cetak langsung (M2)
+    // ---------- alat posisi & kunci (Desain) ----------
+  function updateTombolKunci() {
+    var el = CL.kanvas.ambil();
+    var b = $('btKunci');
+    if (!b) return;
+    b.textContent = (el && el.kunci) ? '🔓 Buka kunci' : '🔒 Kunci elemen';
+    b.classList.toggle('kunciAktif', !!(el && el.kunci));
+  }
+
+  // cetak langsung (M2)
     $('btBridgeStatus').addEventListener('click', function () { CL.cetak.cekBridge(); });
     $('btTesCetak').addEventListener('click', function () { CL.cetak.cetakLive(false); });
     $('btCetakSemua').addEventListener('click', function () { CL.cetak.cetakLive(true); });
@@ -866,7 +881,7 @@
     CL.kanvas.init(S, {
       mulaiUbah: A.pushUndo,
       selesaiUbah: function () { A.simpanDebounce(); renderCetak(); },
-      pilihBerubah: function () { CL.properti.render(); }
+      pilihBerubah: function () { CL.properti.render(); updateTombolKunci(); }
     });
     CL.properti.init({
       mulaiUbah: A.pushUndo,
