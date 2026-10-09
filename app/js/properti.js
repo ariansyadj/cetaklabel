@@ -143,7 +143,17 @@
       body.appendChild(baris('Skala X', inputNum(e.xmul || 1, 1, function (v) { e.xmul = Math.max(1, parseInt(v, 10) || 1); })));
       body.appendChild(baris('Skala Y', inputNum(e.ymul || 1, 1, function (v) { e.ymul = Math.max(1, parseInt(v, 10) || 1); })));
       body.appendChild(baris('Lebar (mm)', inputNum(e.wmm, 0.5, function (v) { e.wmm = Math.max(1, v); })));
-      body.appendChild(baris('Rata', select([['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']], e.align || 'left', function (v) { e.align = v; })));
+      body.appendChild(baris('Rata', select([['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']], e.align || 'left', function (v) {
+        e.align = v;
+        // Rata tengah/kanan hanya berefek kalau teks muat di kotak — lebarkan otomatis.
+        if (v !== 'left' && ['text', 'serial', 'tanggal'].indexOf(e.tipe) !== -1) {
+          var perlu = CL.kanvas.lebarTeksButuhMm(e);
+          if (perlu > (e.wmm || 0) + 0.01) {
+            e.wmm = perlu;
+            CL.app.toast('Kotak dilebarkan ke ' + perlu + ' mm agar teks muat & bisa dirata', 'ok');
+          }
+        }
+      })));
       body.appendChild(cek(e.wrap, 'Word-wrap dalam lebar', function (v) { e.wrap = v; }));
     }
 
@@ -269,6 +279,18 @@
     if (e.tipe === 'barcode' || e.tipe === 'qr' || e.tipe === 'text') {
       var teks = CL.nilai.nilaiElemen(e, null, { no: 1, serial: 1 }).teks;
       CL.model.cekKonten(e, teks).forEach(function (x) { pesan.push(x); });
+    }
+    if (e.tipe === 'text' || e.tipe === 'serial' || e.tipe === 'tanggal') {
+      if (!e.wrap) {
+        var perlu = CL.kanvas.lebarTeksButuhMm(e);
+        if (perlu > (e.wmm || 0) + 0.01) {
+          pesan.push({ level: 'warning', pesan: 'Teks perlu ' + perlu + ' mm tapi kotak hanya ' + e.wmm + ' mm — rata tengah/kanan tidak berefek. Perkecil Skala X, aktifkan word-wrap, atau lebarkan kotak.' });
+        }
+      }
+      var tinggiB = CL.units.teksTinggiDots(e.font || '2', +e.ymul || 1);
+      if (tinggiB > CL.units.mm2dots(e.hmm || 0, S().tpl.label.dpi)) {
+        pesan.push({ level: 'warning', pesan: 'Tinggi teks melebihi kotak (perlu ' + Math.ceil((tinggiB / CL.units.dpm(S().tpl.label.dpi)) * 10) / 10 + ' mm)' });
+      }
     }
     CL.model.cekTpl(S().tpl).forEach(function (x) {
       if (x.elId === e.id || (!x.elId && e.tipe === 'barcode')) pesan.push(x);

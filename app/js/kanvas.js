@@ -26,21 +26,34 @@
 
   // ---------- ukuran efektif elemen (mm) ----------
   K.lebarEfektifMm = function (el) {
-    if (el.tipe === 'qr') return el.sizemm || 6;
-    if (el.tipe === 'barcode') {
-      var box = document.querySelector('#label .el[data-id="' + el.id + '"]');
-      if (box && box.offsetWidth) return box.offsetWidth / pxmm();
-      return 10;
+    var dariModel = el.tipe === 'qr' ? (el.sizemm || 6) : (el.wmm || 10);
+    var box = document.querySelector('#label .el[data-id="' + el.id + '"]');
+    if (box) {
+      var cv = box.querySelector('.isi canvas');
+      if (cv && cv.offsetWidth) return cv.offsetWidth / pxmm();
+      if (!cv && box.offsetWidth) return box.offsetWidth / pxmm();
     }
-    return el.wmm || 10;
+    return dariModel;
   };
   K.tinggiEfektifMm = function (el) {
-    if (el.tipe === 'barcode') {
-      var box = document.querySelector('#label .el[data-id="' + el.id + '"]');
-      if (box && box.offsetHeight) return box.offsetHeight / pxmm();
-      return 6;
+    var dariModel = el.hmm || 3;
+    var box = document.querySelector('#label .el[data-id="' + el.id + '"]');
+    if (box) {
+      var cv = box.querySelector('.isi canvas');
+      if (cv && cv.offsetHeight) return cv.offsetHeight / pxmm();
+      if (!cv && box.offsetHeight) return box.offsetHeight / pxmm();
     }
-    return el.hmm || 3;
+    return dariModel;
+  };
+
+  // Lebar (mm) yang dibutuhkan agar teks muat tanpa wrap — untuk auto-lebar & peringatan.
+  K.lebarTeksButuhMm = function (e, teks) {
+    var dpm = CL.units.dpm(S.tpl.label.dpi);
+    var isi = (teks === undefined) ? (e.konten || '') : teks;
+    var lines = CL.gambar.barisTeks(e, isi, 0);
+    var lebar = 0;
+    lines.forEach(function (l) { lebar = Math.max(lebar, CL.units.teksLebarDots(l, e.font || '2', +e.xmul || 1)); });
+    return Math.ceil((lebar / dpm) * 2) / 2; // bulat 0,5 mm
   };
 
   // ---------- alat: atur posisi ke label ----------
