@@ -1,0 +1,24 @@
+'use strict';
+var t = require('./_util.js');
+var u = require('../js/units.js');
+
+console.log('== units.test ==');
+t.eq(u.mm2dots(1, 203), 8, '1mm @203 = 8 dots');
+t.eq(u.mm2dots(33, 203), 264, '33mm @203 = 264 dots');
+t.eq(u.mm2dots(19, 203), 152, '19mm @203 = 152 dots');
+t.eq(u.mm2dots(105, 203), 840, '105mm @203 = 840 dots');
+t.eq(u.mm2dots(1, 300), 12, '1mm @300 = 12 dots (11.81→12)');
+t.eq(u.mm2dots(0.1, 203), 1, '0.1mm @203 = 1 dot (0.8→1)');
+t.eq(u.mm2dots(0, 203), 0, '0mm = 0');
+t.eq(u.dots2mm(8, 203), 1, 'dots2mm: 8 dots @203 = 1 mm');
+t.eq(u.dpm(203), 8, 'dpm 203 = 8');
+t.eq(u.mm2dots(73.5, 203), 588, '73.5mm @203 = 588 dots');
+t.eq(u.fmt(3.0), '3', 'fmt bulat');
+t.eq(u.fmt(3.456), '3.46', 'fmt 2 desimal');
+t.eq(u.fmt(0.1000000001), '0.1', 'fmt buang noise float');
+t.eq(u.fontDots('2'), [16, 24], 'tabel font "2"');
+t.eq(u.fontDots('zz'), [16, 24], 'font tak dikenal -> default "2"');
+t.eq(u.teksLebarDots('AB', '0', 1), 16, 'lebar 2 char font0 = 16 dots');
+t.eq(u.teksTinggiDots('1', 2), 40, 'tinggi font1 x2 = 40 dots');
+t.eq(u.clamp(5, 0, 3), 3, 'clamp atas');
+t.selesai('units.test');

@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CetakLabel — Desain & Cetak Label (TSPL)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="topbar">
+  <div class="brand">🏷️ <b>CetakLabel</b> <span class="muted kecil" id="infoTplTop"></span></div>
+  <nav id="tabs">
+    <button data-tab="desain" class="aktif">Desain</button>
+    <button data-tab="data">Data</button>
+    <button data-tab="cetak">Cetak</button>
+    <button data-tab="pengaturan">Pengaturan</button>
+    <button data-tab="template">Template</button>
+  </nav>
+  <div id="topaksi">
+    <button id="btUndo" title="Undo (Ctrl+Z)">↶</button>
+    <button id="btRedo" title="Redo (Ctrl+Y)">↷</button>
+    <span class="sep"></span>
+    <button id="btZoomOut" title="Perkecil">−</button>
+    <button id="btZoomIn" title="Perbesar">+</button>
+    <button id="btFit" title="Pas ke layar">⤢</button>
+    <span id="zoomLabel" class="muted kecil">100%</span>
+    <span class="sep"></span>
+    <label class="cek" title="Tampilkan grid 1mm"><input type="checkbox" id="cbGrid" checked> grid</label>
+    <label class="cek" title="Snap saat geser"><input type="checkbox" id="cbSnap" checked> snap</label>
+    <span class="sep"></span>
+    <button id="btPratinjau" title="Pratinjau 1:1">👁 Pratinjau</button>
+    <button id="btTspl" title="Lihat perintah TSPL">&lt;/&gt; TSPL</button>
+    <button id="btSimpan" class="utama">💾 Simpan</button>
+  </div>
+</header>
+
+<main>
+
+<!-- ======================= DESAIN ======================= -->
+<section class="page aktif" id="page-desain">
+  <div id="pvBar">
+    <button id="btPvPrev" title="Baris sebelumnya (PageUp)">◀</button>
+    <span id="pvInfo">Pratinjau: tanpa data</span>
+    <button id="btPvNext" title="Baris berikutnya (PageDown)">▶</button>
+    <span id="pvSku" class="muted kecil"></span>
+  </div>
+  <div class="desain-grid">
+    <aside id="palet">
+      <h3>Elemen</h3>
+      <button data-tambah="text">T&nbsp; Teks</button>
+      <button data-tambah="barcode">▮▮ Barcode</button>
+      <button data-tambah="qr">▦ QR</button>
+      <button data-tambah="gambar">🖼 Gambar</button>
+      <button data-tambah="garis">— Garis</button>
+      <button data-tambah="kotak">▭ Kotak</button>
+      <button data-tambah="serial"># Nomor Seri</button>
+      <button data-tambah="tanggal">📅 Tanggal</button>
+      <div class="kotakinfo" id="infoLabel"></div>
+      <div class="kotakinfo kecil" id="infoMedia"></div>
+    </aside>
+
+    <div id="kanvasWrap">
+      <div id="kanvas">
+        <div id="label"></div>
+      </div>
+    </div>
+
+    <aside id="properti">
+      <h3>Properti</h3>
+      <div id="propBody"><p class="muted">Pilih elemen di kanvas…</p></div>
+      <div id="propIsu"></div>
+    </aside>
+  </div>
+
+  <div id="bawahDesain">
+    <div id="daftarElemen" title="Urutan elemen (z-order) — klik untuk pilih"></div>
+    <div id="statusBar" class="muted kecil"></div>
+  </div>
+</section>
+
+<!-- ======================= DATA ======================= -->
+<section class="page" id="page-data">
+  <div class="kolom2">
+    <div class="kartu">
+      <h3>1 · Impor Data (Excel / CSV)</h3>
+      <input type="file" id="fileData" accept=".xlsx,.xls,.csv,.txt">
+      <div id="infoData" class="muted kecil">Belum ada data. File dari GudangKu/iNOX: kolom bebas — nanti dipetakan.</div>
+      <details>
+        <summary>Tempel CSV/TSV manual</summary>
+        <textarea id="taData" rows="4" placeholder="SKU;Produk;Varian&#10;INX1033-6;Battery iPhone 13;LF PP"></textarea>
+        <button id="btTaData" class="kecilbtn">Muat dari teks</button>
+      </details>
+      <div id="pilihSheetWrap" style="display:none">
+        <label>Sheet: <select id="pilihSheet"></select></label>
+      </div>
+    </div>
+
+    <div class="kartu">
+      <h3>2 · Pemetaan Kolom → Elemen</h3>
+      <div id="petaBody" class="muted kecil">Impor data dulu…</div>
+    </div>
+  </div>
+
+  <div class="kartu">
+    <h3>3 · Baris Data <span id="infoJumlah" class="muted kecil"></span></h3>
+    <div class="barisaksi">
+      <button id="btPilihSemua" class="kecilbtn">Pilih semua</button>
+      <button id="btPilihNihil" class="kecilbtn">Kosongkan pilihan</button>
+      <label class="kecil">Kopi default: <input type="number" id="kopiDefault" value="1" min="1" style="width:3.5em"></label>
+    </div>
+    <div id="tabelDataWrap"><p class="muted">Tidak ada data.</p></div>
+  </div>
+</section>
+
+<!-- ======================= CETAK ======================= -->
+<section class="page" id="page-cetak">
+  <div class="kolom2">
+    <div class="kartu">
+      <h3>Ringkasan</h3>
+      <div id="ringkasanCetak" class="muted">Isi data dulu di tab Data…</div>
+      <div class="barisaksi">
+        <button id="btUnduhPrn" class="utama">⬇ Unduh .prn (semua baris terpilih)</button>
+        <button id="btSalinTspl" class="kecilbtn">📋 Salin TSPL</button>
+      </div>
+      <div class="barisaksi">
+        <button id="btTesPrn" class="kecilbtn">⬇ Unduh tes 1 label</button>
+        <button id="btCetakDialog" class="kecilbtn" title="Cetak lewat driver printer (dialog browser) — untuk uji">🖨 Cetak 1 label via driver</button>
+      </div>
+      <div id="cetakPesan"></div>
+    </div>
+
+    <div class="kartu">
+      <h3>Opsi Batch</h3>
+      <label class="barisform">Mode baris:
+        <select id="modeBaris">
+          <option value="pack">3 data berbeda per baris kertas (hemat)</option>
+          <option value="sama">1 data per baris kertas (label sama 3×)</option>
+        </select>
+      </label>
+      <label class="barisform">Nomor seri mulai: <input type="number" id="serialMulai" value="1" style="width:5em"></label>
+      <label class="barisform">Langkah serial: <input type="number" id="serialLangkah" value="1" style="width:4em"></label>
+      <label class="barisform"><input type="checkbox" id="pakaiTanggal" checked> Sertakan tanggal cetak (utk elemen tanggal)</label>
+      <div class="kotakinfo kecil">Cetak langsung (USB/LAN) menyusul di tahap berikutnya — saat ini hasil paling andal: unduh <b>.prn</b> lalu kirim ke printer, atau jalur jembatan lokal.</div>
+    </div>
+  </div>
+  <div class="kartu">
+    <h3>Log</h3>
+    <div id="logCetak" class="log"></div>
+  </div>
+</section>
+
+<!-- ======================= PENGATURAN ======================= -->
+<section class="page" id="page-pengaturan">
+  <div class="kolom2">
+    <div class="kartu">
+      <h3>Pengaturan Label &amp; Printer (template aktif)</h3>
+      <div id="setLabel"></div>
+    </div>
+    <div class="kartu">
+      <h3>Panduan Singkat</h3>
+      <ul class="bantuan">
+        <li><b>203 dpi = 8 dot/mm</b> — ukuran mm otomatis dikonversi.</li>
+        <li>Roll 3 line: <b>3 kolom</b> × lebar label + gap. Total lebar = 3×33 + 2×3 = 105 mm.</li>
+        <li>Kalibrasi gap: tombol FEED printer + utility vendor. Gap 3 mm utk roll BP-DTS33193.</li>
+        <li>Hasil pudar → naikkan <b>Density</b>; label bergeser → atur <b>Offset</b> mm.</li>
+        <li>Selalu uji: unduh tes 1 label → cetak → scan barcode-nya.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= TEMPLATE ======================= -->
+<section class="page" id="page-template">
+  <div class="kartu">
+    <h3>Template Tersimpan</h3>
+    <div class="barisaksi">
+      <label class="kecil">Baru dari preset: <select id="presetBaru"></select></label>
+      <button id="btTplBaru" class="kecilbtn">➕ Buat</button>
+      <span class="sep"></span>
+      <button id="btImporTpl" class="kecilbtn">⬆ Impor file .json</button>
+      <input type="file" id="fileTpl" accept=".json" style="display:none">
+      <button id="btEksporSemua" class="kecilbtn">⬇ Ekspor semua</button>
+    </div>
+    <div id="daftarTpl"></div>
+  </div>
+</section>
+
+</main>
+
+<!-- ======================= MODAL ======================= -->
+<div id="modal" class="sembunyi">
+  <div id="modalBox">
+    <div id="modalHead"><b id="modalJudul">Modal</b><button id="btModalTutup">✕</button></div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div id="toastWrap"></div>
+
+<script src="lib/xlsx.full.min.js"></script>
+<script src="lib/JsBarcode.all.min.js"></script>
+<script src="lib/qrcode.js"></script>
+<script src="js/units.js"></script>
+<script src="js/nilai.js"></script>
+<script src="js/model.js"></script>
+<script src="js/tspl.js"></script>
+<script src="js/bitmap.js"></script>
+<script src="js/gambar.js"></script>
+<script src="js/kanvas.js"></script>
+<script src="js/properti.js"></script>
+<script src="js/data.js"></script>
+<script src="js/cetak.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
