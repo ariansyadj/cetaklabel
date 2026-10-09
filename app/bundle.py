@@ -30,7 +30,7 @@ def main():
 
     # --- inline CSS ---
     def ganti_css(m):
-        href = m.group(1)
+        href = m.group(1).split("?")[0]
         isi = baca(os.path.join(AKAR, href))
         return "<style>\n/* %s */\n%s\n</style>" % (href, isi)
 
@@ -38,7 +38,7 @@ def main():
 
     # --- inline JS (urutan dokumen dipertahankan) ---
     def ganti_js(m):
-        src = m.group(1)
+        src = m.group(1).split("?")[0]   # buang ?v= (cache-busting)
         if src.startswith("http"):
             return m.group(0)  # biarkan eksternal apa adanya
         isi = baca(os.path.join(AKAR, src))

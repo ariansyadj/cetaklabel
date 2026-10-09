@@ -69,6 +69,10 @@
   function terapkan(json) {
     S.tpl = CL.model.migrasi(JSON.parse(json));
     if (!S.tpl.elements.some(function (e) { return e.id === S.pilihId; })) S.pilihId = null;
+    if (S.pilihIds) S.pilihIds = S.pilihIds.filter(function (id) {
+      return S.tpl.elements.some(function (e) { return e.id === id; });
+    });
+    if (S.pilihIds.indexOf(S.pilihId) === -1) S.pilihId = S.pilihIds[0] || null;
     renderSemua(); A.simpanDebounce();
   }
   A.undo = function () { if (!S.undo.length) return; S.redo.push(snapshot()); terapkan(S.undo.pop()); };
@@ -730,6 +734,20 @@ A.modalPratinjau = function () {
   };
 
   // ---------- pasang event ----------
+  // Tombol kunci: label ikut keadaan elemen terpilih (dipanggil dari kanvas & app).
+  // WAJIB di scope modul — sebelumnya tersangkut di dalam pasangEvent() sehingga
+  // callback pilihBerubah (scope lain) melempar ReferenceError dan membatalkan
+  // seluruh handler pointerdown → elemen tidak bisa digeser.
+  function updateTombolKunci() {
+    try {
+      var el = CL.kanvas.ambil();
+      var b = $('btKunci');
+      if (!b) return;
+      b.textContent = (el && el.kunci) ? '🔓 Buka kunci' : '🔒 Kunci elemen';
+      b.classList.toggle('kunciAktif', !!(el && el.kunci));
+    } catch (e) { /* tombol tidak ada di halaman ini */ }
+  }
+
   function pasangEvent() {
     document.querySelectorAll('#tabs button').forEach(function (b) {
       b.addEventListener('click', function () { pindahTab(b.dataset.tab); });
@@ -846,14 +864,6 @@ A.modalPratinjau = function () {
     });
 
     // ---------- alat posisi & kunci (Desain) ----------
-  function updateTombolKunci() {
-    var el = CL.kanvas.ambil();
-    var b = $('btKunci');
-    if (!b) return;
-    b.textContent = (el && el.kunci) ? '🔓 Buka kunci' : '🔒 Kunci elemen';
-    b.classList.toggle('kunciAktif', !!(el && el.kunci));
-  }
-
   // cetak langsung (M2)
     $('btBridgeStatus').addEventListener('click', function () { CL.cetak.cekBridge(); });
     $('btTesCetak').addEventListener('click', function () { CL.cetak.cetakLive(false); });
@@ -872,7 +882,7 @@ A.modalPratinjau = function () {
       var id = $('presetBaru').value;
       var preset = CL.model.PRESETS.find(function (p) { return p.id === id; }) || CL.model.PRESETS[0];
       var t = preset.buat();
-      S.tpl = t; S.pilihId = null; S.undo = []; S.redo = [];
+      S.tpl = t; S.pilihId = null; S.pilihIds = []; S.undo = []; S.redo = [];
       A.simpanSegera(); renderSemua(); pindahTab('desain'); CL.kanvas.fit();
       A.toast('Template baru dibuat', 'ok');
     });

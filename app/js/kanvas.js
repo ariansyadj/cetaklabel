@@ -17,7 +17,18 @@
   };
 
   function pxmm() { return S.pxmm; }
-  function panggil(nama) { if (typeof H[nama] === 'function') H[nama](Array.prototype.slice.call(arguments, 1)); }
+  // Panggil hook — JANGAN biarkan exception membatalkan interaksi (ketuk/drag).
+  // Dulu error di hooknikini mematikan seluruh handler pointerdown tanpa jejak,
+  // sehingga elemen "tidak bisa digeser" tanpa ada pesan apa pun.
+  function panggil(nama) {
+    if (typeof H[nama] !== 'function') return;
+    try {
+      H[nama](Array.prototype.slice.call(arguments, 1));
+    } catch (e) {
+      console.error('hook ' + nama + ' gagal:', e);
+      if (CL.app && CL.app.toast) CL.app.toast('Kesalahan internal: ' + (e && e.message ? e.message : e), 'err');
+    }
+  }
 
   function snap(v) {
     if (!S.snap) return Math.round(v * 100) / 100;
@@ -252,6 +263,13 @@
   };
 
   function perbaruiSorotan() {
+    // buang ID yang sudah tidak ada (basi setelah hapus/template ganti)
+    if (S.pilihIds && S.pilihIds.length && S.tpl) {
+      S.pilihIds = S.pilihIds.filter(function (id) {
+        return S.tpl.elements.some(function (e) { return e.id === id; });
+      });
+    }
+    if (!S.pilihIds || S.pilihIds.indexOf(S.pilihId) === -1) S.pilihId = (S.pilihIds && S.pilihIds[0]) || null;
     var ids = S.pilihIds || [];
     document.querySelectorAll('#label .el').forEach(function (n) {
       n.classList.toggle('aktif', ids.indexOf(n.dataset.id) !== -1);
@@ -295,10 +313,15 @@
       } else {
         K.pilih(el.id, multi);
       }
-      if (el.kunci) { K.status(ev); return; }   // terkunci: boleh pilih, tidak boleh digeser
-      if ((S.pilihIds || []).length > 1) {
+      if (el.kunci) {
+        CL.app.toast('🔒 Elemen ini terkunci — buka dulu dengan tombol "🔓 Buka kunci"');
+        K.status(ev);
+        return;                                  // terkunci: boleh pilih, tidak boleh digeser
+      }
+      var terpilih = terpilihSemua();
+      if (terpilih.length > 1) {
         // geser SEMUA elemen terpilih bersama-sama
-        var awal = terpilihSemua().map(function (e) { return { e: e, x: e.xmm, y: e.ymm }; });
+        var awal = terpilih.map(function (e) { return { e: e, x: e.xmm, y: e.ymm }; });
         var x0 = ev.clientX, y0 = ev.clientY, sudahGeser = false;
         var geserBanyak = function (mev) {
           var ddx = (mev.clientX - x0) / pxmm(), ddy = (mev.clientY - y0) / pxmm();
@@ -325,7 +348,10 @@
         x0: ev.clientX, y0: ev.clientY,
         ex: el.xmm, ey: el.ymm, ew: el.wmm || lebarElemenMm(el) || 10, eh: el.hmm || tinggiElemenMm(el) || 3
       };
-      L.setPointerCapture && L.setPointerCapture(ev.pointerId);
+      // setPointerCapture Sometimes throws NotFoundError (pointer id synthetic/lama,
+      // or Safari iPad after a quick tap) — the exception will terminate the
+      // pointerdown handler, and the element really won't move. Wrap it up.
+      try { L.setPointerCapture && L.setPointerCapture(ev.pointerId); } catch (e) { /* not critical */ }
       K.status(ev);
     });
 
@@ -487,10 +513,9 @@
     var el = CL.model.elemenBaru(tipe, 1.5, 1.5 + (S.tpl.elements.length % 5) * 2.5);
     if (tipe === 'qr') { el.xmm = 24; el.ymm = 5; }
     S.tpl.elements.push(el);
-    S.pilihId = el.id;
-    K.render();
+    K.pilih(el.id);
+    K.render();                                   // WAJIB: tanpa ini elemen baru tidak pernah digambar
     panggil('selesaiUbah');
-    panggil('pilihBerubah');
     return el;
   };
 
@@ -500,7 +525,7 @@
     panggil('mulaiUbah');
     var i = S.tpl.elements.indexOf(el);
     S.tpl.elements.splice(i, 1);
-    S.pilihId = null;
+    K.pilih(null);                                // buang juga dari multi-seleksi
     K.render();
     panggil('selesaiUbah');
     panggil('pilihBerubah');
@@ -512,10 +537,11 @@
     panggil('mulaiUbah');
     var baru = CL.model.salin(el);
     baru.id = CL.model.uid('e');
+    baru.kunci = false;
     baru.xmm = CL.units.clamp(el.xmm + 1, 0, S.tpl.label.wmm);
     baru.ymm = CL.units.clamp(el.ymm + 1, 0, S.tpl.label.hmm);
     S.tpl.elements.push(baru);
-    S.pilihId = baru.id;
+    K.pilih(baru.id);
     K.render();
     panggil('selesaiUbah');
     panggil('pilihBerubah');
